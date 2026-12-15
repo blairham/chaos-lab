@@ -13,7 +13,9 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -37,14 +39,71 @@ func serveChaosMesh(cs *fake.Clientset) {
 	}}
 }
 
-func TestHasChaosMesh(t *testing.T) {
-	cs := fake.NewClientset()
-	if hasChaosMesh(cs.Discovery()) {
-		t.Fatal("detected Chaos Mesh on a cluster without it")
+// chaosController is Chaos Mesh's controller manager as its chart labels it,
+// with available of its replicas available.
+func chaosController(available int32) *appsv1.Deployment {
+	return &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: "chaos-mesh", Name: "chaos-controller-manager",
+			Labels: map[string]string{
+				"app.kubernetes.io/name": "chaos-mesh", "app.kubernetes.io/component": "controller-manager",
+			},
+		},
+		Status: appsv1.DeploymentStatus{AvailableReplicas: available},
 	}
+}
+
+func TestHasChaosMesh(t *testing.T) {
+	other := chaosController(1)
+	other.Labels["app.kubernetes.io/component"] = "chaos-dns-server"
+	for _, tc := range []struct {
+		name       string
+		objs       []runtime.Object
+		crds       bool
+		forbidList bool
+		want       bool
+	}{
+		{name: "nothing", want: false},
+		{name: "controller without CRDs", objs: []runtime.Object{chaosController(1)}, want: false},
+		// helm uninstall leaves the CRDs behind (#3).
+		{name: "CRDs left by an uninstall", crds: true, want: false},
+		{name: "controller not available", crds: true, objs: []runtime.Object{chaosController(0)}, want: false},
+		{name: "another Chaos Mesh deployment", crds: true, objs: []runtime.Object{other}, want: false},
+		{name: "CRDs and a running controller", crds: true, objs: []runtime.Object{chaosController(1)}, want: true},
+		{name: "not allowed to list deployments", crds: true, forbidList: true, want: true},
+	} {
+		cs := fake.NewClientset(tc.objs...)
+		if tc.crds {
+			serveChaosMesh(cs)
+		}
+		if tc.forbidList {
+			cs.PrependReactor("list", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, "", nil)
+			})
+		}
+		if got := hasChaosMesh(context.Background(), cs); got != tc.want {
+			t.Errorf("%s: hasChaosMesh = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A cluster with Chaos Mesh's CRDs and no controller is a cluster without
+// Chaos Mesh: HardKill must not create a PodChaos nobody will act on, and the
+// Target must not advertise chaos-mesh.
+func TestCRDsWithoutAControllerAreNotChaosMesh(t *testing.T) {
+	tg, cs := newFake(env(map[string]*chaos.ComponentRef{"api": apiRef()}), apiPod("api-a"))
 	serveChaosMesh(cs)
-	if !hasChaosMesh(cs.Discovery()) {
-		t.Fatal("did not detect a cluster serving podchaos")
+	tg.chaosMesh = hasChaosMesh(context.Background(), cs)
+	ti, err := tg.Info(context.Background(), &chaos.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contains(chaos.TargetCapabilityNames(ti), chaos.CapChaosMesh) {
+		t.Error("advertises chaos-mesh with no controller running")
+	}
+	_, err = tg.HardKill(context.Background(), &chaos.Component{Component: "api"})
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("HardKill of a bare pod: err = %v, want FailedPrecondition, not a container-kill", err)
 	}
 }
 

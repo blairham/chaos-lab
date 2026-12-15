@@ -160,7 +160,10 @@ Target primitives (`internal/kubetarget`): Info, ListPods, HardKill, DeletePod, 
 GracefulStop, Scale, LogLinesSince, WaitForCrashLoop, HttpReady, HttpRequest, Exec, WipePaths.
 
 **HardKill and Chaos Mesh.** The Target detects Chaos Mesh by discovery (`podchaos` in
-`chaos-mesh.org/v1alpha1`) and then advertises `chaos-mesh`. With it, HardKill is a `PodChaos`
+`chaos-mesh.org/v1alpha1`) **and** an available `chaos-controller-manager` Deployment (found by the
+chart's labels in any namespace), and then advertises `chaos-mesh`. CRDs alone are what
+`helm uninstall` leaves behind, so they do not count; a Target not allowed to list Deployments goes
+by the CRDs. With it, HardKill is a `PodChaos`
 container-kill of exactly the component's pods; it returns only once every container's restart
 count has risen (or its pod is gone), and deletes the PodChaos afterwards. Pods keep their names, so
 bare pods (kind-compose on kind) recover under their restart policy. Without Chaos Mesh, HardKill
