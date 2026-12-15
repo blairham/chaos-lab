@@ -20,7 +20,7 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | `make build` | `build/chaos-lab` and `build/chaos-lab-exec-scenario` |
 | `make examples` | every example scenario into `bin/plugins/` (the default plugin dir) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
-| `make integration` | the kube Target's exec and WipePaths on a kind cluster it creates and deletes (`integration.yml` runs it) |
+| `make integration` | the kube Target's exec, WipePaths and conformance suite on a kind cluster it creates and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first (`integration.yml` runs both) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
 | `make install` | `go install` both binaries |
 
@@ -48,6 +48,10 @@ chaos-lab history
 - `sdk/go/provider/` — Go SDK for provider authors: implement `Provider`, call `Serve`.
 - `internal/host/` — plugin discovery, the per-run Target socket, extension routing, the provider
   client, and the runner.
+- `internal/targettest/` — the conformance suite every Target must pass: each primitive as behavior
+  observed through the Target itself (ListPods' UIDs, restart counts and readiness, Exec's reply).
+  **A Target advertises a capability only if the suite passes for it on that backend**; a new Target
+  gets a fixture and a CI job before it is used.
 - `internal/kubetarget/` — the Target every run drives: Kubernetes primitives over client-go, built
   from an `EnvironmentDescriptor` alone.
 - `internal/runstore/` — `~/.chaos-lab/history.jsonl`.

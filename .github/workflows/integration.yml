@@ -1,8 +1,9 @@
 name: Integration
 
 # The kube Target against a real API server: exec (stdout, stderr, exit status,
-# stdin) and WipePaths on a kind cluster this job creates and deletes
-# (`make integration`). The unit tests fake the clientset and cannot reach the
+# stdin), WipePaths and the conformance suite (internal/targettest), on a kind
+# cluster each job creates and deletes (`make integration`), once without Chaos
+# Mesh and once with it. The unit tests fake the clientset and cannot reach the
 # exec subresource.
 #
 # Its own workflow rather than a job in ci.yml: that file only calls the shared
@@ -29,9 +30,13 @@ env:
 
 jobs:
   integration:
-    name: Kube Target on kind
+    name: Kube Target on kind (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [plain, chaos-mesh]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +59,7 @@ jobs:
       - name: Run the integration tests
         run: |
           set -euo pipefail
-          make integration 2>&1 | tee "$RUNNER_TEMP/it.log"
+          make integration IT_CHAOS_MESH=${{ matrix.mode == 'chaos-mesh' && '1' || '0' }} 2>&1 | tee "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationExec ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationWipePaths ' "$RUNNER_TEMP/it.log"
+          grep -q '^--- PASS: TestIntegrationConformance ' "$RUNNER_TEMP/it.log"

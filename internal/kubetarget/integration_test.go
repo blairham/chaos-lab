@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
@@ -27,6 +28,32 @@ import (
 // matters. make integration runs them on a kind cluster of their own.
 
 func itTarget(t *testing.T) (*Target, string) {
+	t.Helper()
+	return itEnv(t, map[string]*chaos.ComponentRef{"box": {Selector: map[string]string{"app": "box"}}},
+		func(ctx context.Context, cs kubernetes.Interface, ns string) error {
+			_, err := cs.CoreV1().Pods(ns).Create(ctx, boxPod("box", corev1.RestartPolicyAlways), metav1.CreateOptions{})
+			return err
+		})
+}
+
+// boxPod is a pod of one busybox container that sleeps, labeled app=name.
+func boxPod(name string, restart corev1.RestartPolicy) *corev1.Pod {
+	zero := int64(0)
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{"app": name}},
+		Spec: corev1.PodSpec{
+			TerminationGracePeriodSeconds: &zero, RestartPolicy: restart,
+			Containers: []corev1.Container{{Name: "box", Image: "busybox:1.37", Command: []string{"sleep", "3600"}}},
+		},
+	}
+}
+
+// itEnv makes a namespace of its own, lets setup fill it, waits until every
+// pod in it runs, and returns a Target over it built as a run builds one.
+func itEnv(
+	t *testing.T, comps map[string]*chaos.ComponentRef,
+	setup func(ctx context.Context, cs kubernetes.Interface, ns string) error,
+) (*Target, string) {
 	t.Helper()
 	kctx := os.Getenv("CHAOS_LAB_IT_CONTEXT")
 	if kctx == "" {
@@ -39,7 +66,7 @@ func itTarget(t *testing.T) (*Target, string) {
 	ns := "chaoslab-it-" + hex.EncodeToString(b)
 	tg, err := New(t.Context(), &chaos.EnvironmentDescriptor{
 		Kubeconfig: os.Getenv("CHAOS_LAB_IT_KUBECONFIG"), KubeContext: kctx, Namespace: ns, Label: "it",
-		Components: map[string]*chaos.ComponentRef{"box": {Selector: map[string]string{"app": "box"}}},
+		Components: comps,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,24 +84,23 @@ func itTarget(t *testing.T) (*Target, string) {
 			t.Errorf("deleting %s: %v", ns, err)
 		}
 	})
-	zero := int64(0)
-	if _, err := tg.cs.CoreV1().Pods(ns).Create(ctx, &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "box", Labels: map[string]string{"app": "box"}},
-		Spec: corev1.PodSpec{
-			TerminationGracePeriodSeconds: &zero,
-			Containers: []corev1.Container{{
-				Name: "box", Image: "busybox:1.37", Command: []string{"sleep", "3600"},
-			}},
-		},
-	}, metav1.CreateOptions{}); err != nil {
+	if err := setup(ctx, tg.cs, ns); err != nil {
 		t.Fatal(err)
 	}
 	err = wait.PollUntilContextTimeout(ctx, time.Second, 3*time.Minute, true, func(ctx context.Context) (bool, error) {
-		p, gerr := tg.cs.CoreV1().Pods(ns).Get(ctx, "box", metav1.GetOptions{})
-		return gerr == nil && p.Status.Phase == corev1.PodRunning, nil
+		pods, lerr := tg.cs.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+		if lerr != nil || len(pods.Items) == 0 {
+			return false, nil
+		}
+		for i := range pods.Items {
+			if pods.Items[i].Status.Phase != corev1.PodRunning {
+				return false, nil
+			}
+		}
+		return true, nil
 	})
 	if err != nil {
-		t.Fatalf("pod box never ran: %v", err)
+		t.Fatalf("the pods in %s never ran: %v", ns, err)
 	}
 	return tg, ns
 }
