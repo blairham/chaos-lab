@@ -31,6 +31,7 @@ chaos-lab run -s HardKillRecovery --set component=api \
 chaos-lab run -s HardKillRecovery --set component=api -provider kind-compose
 chaos-lab providers kind-compose k5
 chaos-lab history
+chaos-lab history -coverage   # latest status per scenario and backend; exits 2 if one was skipped everywhere
 ```
 
 ## Project Structure
@@ -54,7 +55,9 @@ chaos-lab history
   gets a fixture and a CI job before it is used.
 - `internal/kubetarget/` — the Target every run drives: Kubernetes primitives over client-go, built
   from an `EnvironmentDescriptor` alone.
-- `internal/runstore/` — `~/.chaos-lab/history.jsonl`.
+- `internal/runstore/` — `~/.chaos-lab/history.jsonl`. Each record carries the backend (provider name and
+  version, the Target's name and environment label, as far as the run got) and, for a SKIP, the missing
+  capabilities. Older records have only `target`; new fields are `omitempty` and never renamed.
 - `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
 - `examples/scenarios/go/` — example scenarios.
 

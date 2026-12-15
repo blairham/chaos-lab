@@ -4,14 +4,17 @@
 package command
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"text/tabwriter"
 
 	"github.com/hashicorp/cli"
 
+	"github.com/blairham/chaos-lab/internal/runstore"
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
@@ -181,5 +184,34 @@ func TestSingleDashLongOptionsParse(t *testing.T) {
 	var short RunOptions
 	if _, err := parse(&short, []string{"-s=S"}); err != nil || short.Scenario != "S" {
 		t.Fatalf("-s=S: err %v, scenario %q", err, short.Scenario)
+	}
+}
+
+func TestHistoryCoverage(t *testing.T) {
+	recs := []runstore.Record{ // newest first
+		{Scenario: "A", Status: "PASS", Provider: "kind-compose", TargetKind: "kube"},
+		{Scenario: "A", Status: "SKIP", Provider: "kind-compose", TargetKind: "kube"},
+		{Scenario: "A", Status: "SKIP", Provider: "k5"},
+		{Scenario: "B", Status: "SKIP", Provider: "kind-compose", TargetKind: "kube"},
+		{Scenario: "B", Status: "SKIP", Target: "attach:kind-dev"}, // written before backends
+	}
+	var out strings.Builder
+	w := tabwriter.NewWriter(&out, 0, 4, 1, ' ', 0)
+	if code := writeCoverage(w, recs); code != 2 {
+		t.Errorf("exit = %d, want 2: B was skipped everywhere", code)
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"A k5=SKIP kind-compose/kube=PASS",
+		"B attach:kind-dev=SKIP kind-compose/kube=SKIP skipped on every backend",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), want) {
+			t.Errorf("coverage lacks %q:\n%s", want, out.String())
+		}
+	}
+	if code := writeCoverage(io.Discard, recs[:3]); code != 0 {
+		t.Errorf("exit = %d with A passing somewhere, want 0", code)
 	}
 }
