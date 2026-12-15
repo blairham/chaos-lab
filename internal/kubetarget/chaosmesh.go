@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/kubernetes"
 )
 
 // podChaosGVR is Chaos Mesh's PodChaos. chaos-lab never installs Chaos Mesh;
@@ -39,8 +40,35 @@ const (
 	componentLabel = "chaos-lab/component"
 )
 
-// hasChaosMesh reports whether the cluster serves Chaos Mesh's PodChaos.
-func hasChaosMesh(d discovery.DiscoveryInterface) bool {
+// controllerSelector finds Chaos Mesh's controller manager, as its Helm chart
+// labels it whatever the release and namespace are called.
+const controllerSelector = "app.kubernetes.io/name=chaos-mesh,app.kubernetes.io/component=controller-manager"
+
+// hasChaosMesh reports whether the cluster serves Chaos Mesh's PodChaos and
+// runs a controller to act on it. helm uninstall leaves the CRDs behind, and a
+// PodChaos nobody acts on would hold HardKill until it times out.
+func hasChaosMesh(ctx context.Context, cs kubernetes.Interface) bool {
+	if !servesPodChaos(cs.Discovery()) {
+		return false
+	}
+	deps, err := cs.AppsV1().Deployments("").List(ctx, metav1.ListOptions{LabelSelector: controllerSelector})
+	if apierrors.IsForbidden(err) {
+		// Not allowed to look: the CRDs are all there is to go on.
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	for i := range deps.Items {
+		if deps.Items[i].Status.AvailableReplicas > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// servesPodChaos reports whether the cluster serves Chaos Mesh's PodChaos.
+func servesPodChaos(d discovery.DiscoveryInterface) bool {
 	list, err := d.ServerResourcesForGroupVersion(podChaosGVR.GroupVersion().String())
 	if err != nil {
 		return false

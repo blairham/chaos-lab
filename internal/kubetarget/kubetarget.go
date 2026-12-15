@@ -71,7 +71,7 @@ type Target struct {
 // New builds a Target for env. env.KubeContext is required: the Target never
 // falls back to the kubeconfig's current context, which on a laptop is often a
 // different cluster than the one the environment is on.
-func New(_ context.Context, env *chaos.EnvironmentDescriptor) (*Target, error) {
+func New(ctx context.Context, env *chaos.EnvironmentDescriptor) (*Target, error) {
 	if env == nil {
 		return nil, errors.New("kubetarget: no environment descriptor")
 	}
@@ -100,7 +100,7 @@ func New(_ context.Context, env *chaos.EnvironmentDescriptor) (*Target, error) {
 	t.restCfg = cfg
 	t.forward = t.spdyForward
 	t.dyn = dyn
-	t.chaosMesh = hasChaosMesh(cs.Discovery())
+	t.chaosMesh = hasChaosMesh(ctx, cs)
 	return t, nil
 }
 
