@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.1](https://github.com/blairham/chaos-lab/compare/v0.0.0...v0.0.1) (2026-12-15)
+
+
+### Fixed
+
+* install the scenario bridge as chaos-lab-exec-scenario ([#16](https://github.com/blairham/chaos-lab/issues/16)) ([ef86381](https://github.com/blairham/chaos-lab/commit/ef8638170a91b048a8d5e51beca42d5be9a39712))
+* **kubetarget:** detect Chaos Mesh by its running controller, not CRDs alone ([#18](https://github.com/blairham/chaos-lab/issues/18)) ([257afd3](https://github.com/blairham/chaos-lab/commit/257afd34074e547eb5b10ebaa172caf96f8bd77c)), closes [#3](https://github.com/blairham/chaos-lab/issues/3)
+
 ## 0.0.0 (2026-12-15)
 
 
