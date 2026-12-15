@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +43,10 @@ func TestRunSkipsBeforeProvisioningWhenNothingCanOfferACapability(t *testing.T) 
 	if len(p.provisions) != 0 || p.teardowns != 0 {
 		t.Fatalf("provisioned %d times, tore down %d times; want neither", len(p.provisions), p.teardowns)
 	}
+	// No Target was built, so the backend is the provider alone.
+	if res.Backend != (Backend{Provider: "fake"}) || !slices.Equal(res.Missing, []string{"kafka-admin"}) {
+		t.Fatalf("backend %+v, missing %v; want the provider and kafka-admin", res.Backend, res.Missing)
+	}
 }
 
 // A provider that promises a capability passes the first gate, but the
@@ -61,6 +66,9 @@ func TestRunSkipsAfterProvisioningWhenTheEnvironmentLacksACapability(t *testing.
 	if len(p.provisions) != 1 || p.teardowns != 1 {
 		t.Fatalf("provisions = %d, teardowns = %d; want 1 and 1", len(p.provisions), p.teardowns)
 	}
+	if res.Backend.String() != "fake/fake" || !slices.Equal(res.Missing, []string{"kafka-admin"}) {
+		t.Fatalf("backend %+v, missing %v; want fake/fake and kafka-admin", res.Backend, res.Missing)
+	}
 }
 
 // The environment's own capabilities reach the Target, so a scenario that needs
@@ -76,6 +84,9 @@ func TestRunPassesWhenTheEnvironmentAddsTheCapability(t *testing.T) {
 	}
 	if res.Status != chaos.Status_STATUS_PASS {
 		t.Fatalf("status = %v %q, want PASS", res.Status, res.Summary)
+	}
+	if res.Backend.String() != "fake/fake" || res.Missing != nil {
+		t.Fatalf("backend %+v, missing %v; want fake/fake and nothing missing", res.Backend, res.Missing)
 	}
 }
 

@@ -23,7 +23,28 @@ type RunResult struct {
 	Scenario string
 	Summary  string
 	Steps    []string
-	Status   chaos.Status
+	// Missing are the required capabilities a SKIP lacked.
+	Missing []string
+	Backend Backend
+	Status  chaos.Status
+}
+
+// Backend is what a scenario ran on, as far as the run got: the provider is
+// known from the start, the Target only once one was built.
+type Backend struct {
+	Provider        string // the provider's name ("attach" for -attach)
+	ProviderVersion string
+	Target          string // the Target's name ("kube")
+	Environment     string // the Target's label for the environment
+}
+
+// String is the backend as one word: provider/target, or the provider alone
+// when no Target was built.
+func (b Backend) String() string {
+	if b.Target == "" {
+		return b.Provider
+	}
+	return b.Provider + "/" + b.Target
 }
 
 // Sink receives streamed run events for live display.
@@ -86,6 +107,17 @@ func ListAll(ctx context.Context, loaded []*Loaded) []Catalog {
 // When the plugin breaks off the run, Run returns BOTH a FAIL result (summary =
 // the error) and the error, so callers record the run; see collect for the rules.
 func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions, sink Sink) (*RunResult, error) {
+	var b Backend
+	res, err := run(ctx, loaded, scenario, opts, sink, &b)
+	if res != nil {
+		res.Backend = b
+	}
+	return res, err
+}
+
+func run(
+	ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions, sink Sink, b *Backend,
+) (*RunResult, error) {
 	if opts.Provider == nil || opts.NewTarget == nil {
 		return nil, errors.New("run: a provider and a target factory are required")
 	}
@@ -97,6 +129,7 @@ func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions
 	if err != nil {
 		return nil, fmt.Errorf("provider info: %w", err)
 	}
+	b.Provider, b.ProviderVersion = pinfo.GetName(), pinfo.GetVersion()
 
 	required := chaos.RequiredNames(info)
 	possible := append(append([]string(nil), opts.BuiltinCaps...), pinfo.GetCapabilityNames()...)
@@ -107,6 +140,7 @@ func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions
 		return skipped(
 			scenario,
 			fmt.Sprintf("provider %q cannot offer required capabilities: %v", pinfo.GetName(), missing),
+			missing,
 		), nil
 	}
 
@@ -135,8 +169,13 @@ func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions
 	if err != nil {
 		return nil, fmt.Errorf("target info: %w", err)
 	}
+	b.Target, b.Environment = ti.GetName(), ti.GetLabel()
 	if missing := chaos.MissingCaps(required, chaos.TargetCapabilityNames(ti)); len(missing) > 0 {
-		return skipped(scenario, fmt.Sprintf("environment %q lacks required capabilities: %v", ti.GetLabel(), missing)), nil
+		return skipped(
+			scenario,
+			fmt.Sprintf("environment %q lacks required capabilities: %v", ti.GetLabel(), missing),
+			missing,
+		), nil
 	}
 
 	st, err := serveTarget(ctx, ts, sockDir)
@@ -161,8 +200,8 @@ func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions
 	return collect(scenario, stream, sink)
 }
 
-func skipped(scenario, why string) *RunResult {
-	return &RunResult{Scenario: scenario, Status: chaos.Status_STATUS_SKIP, Summary: why}
+func skipped(scenario, why string, missing []string) *RunResult {
+	return &RunResult{Scenario: scenario, Status: chaos.Status_STATUS_SKIP, Summary: why, Missing: missing}
 }
 
 // environment gets the run's environment from the provider: Attach when asked
