@@ -1,6 +1,6 @@
 module github.com/blairham/chaos-lab
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/hashicorp/cli v1.1.7
