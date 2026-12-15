@@ -7,7 +7,7 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev
 INSTALL_DIR ?= $(shell go env GOPATH)/bin
 LDFLAGS := -ldflags "-X github.com/blairham/chaos-lab/command.Version=$(VERSION)"
 
-.PHONY: all build examples install test fmt vet tidy proto clean check
+.PHONY: all build examples install test integration fmt vet tidy proto clean check
 
 all: build
 
@@ -30,6 +30,16 @@ install:
 
 test:
 	go test -race ./...
+
+# The kube Target against a real cluster: a kind cluster of its own, created
+# and deleted here. CI runs it (integration.yml).
+IT_CLUSTER ?= chaos-lab-it
+integration:
+	@mkdir -p $(BUILD_DIR)
+	kind create cluster --name $(IT_CLUSTER) --kubeconfig $(BUILD_DIR)/it.kubeconfig --wait 2m
+	CHAOS_LAB_IT_KUBECONFIG=$(CURDIR)/$(BUILD_DIR)/it.kubeconfig CHAOS_LAB_IT_CONTEXT=kind-$(IT_CLUSTER) \
+		go test -tags integration -race -count=1 -run '^TestIntegration' -v ./internal/kubetarget/; \
+		s=$$?; kind delete cluster --name $(IT_CLUSTER) --kubeconfig $(BUILD_DIR)/it.kubeconfig; exit $$s
 
 fmt:
 	go tool gofumpt -w . 2>/dev/null || gofmt -w .

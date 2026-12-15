@@ -1,0 +1,143 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build integration
+
+package kubetarget
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
+
+	"github.com/blairham/chaos-lab/pkg/chaos"
+)
+
+// These run against a real, throwaway cluster: CHAOS_LAB_IT_CONTEXT names its
+// context (CHAOS_LAB_IT_KUBECONFIG its kubeconfig, else the default). Each test
+// makes its own namespace and deletes it. Never point them at a cluster that
+// matters. make integration runs them on a kind cluster of their own.
+
+func itTarget(t *testing.T) (*Target, string) {
+	t.Helper()
+	kctx := os.Getenv("CHAOS_LAB_IT_CONTEXT")
+	if kctx == "" {
+		t.Fatal("CHAOS_LAB_IT_CONTEXT is not set: name a throwaway cluster's context")
+	}
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	ns := "chaoslab-it-" + hex.EncodeToString(b)
+	tg, err := New(t.Context(), &chaos.EnvironmentDescriptor{
+		Kubeconfig: os.Getenv("CHAOS_LAB_IT_KUBECONFIG"), KubeContext: kctx, Namespace: ns, Label: "it",
+		Components: map[string]*chaos.ComponentRef{"box": {Selector: map[string]string{"app": "box"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tg.Close)
+	ctx := t.Context()
+	if _, err := tg.cs.CoreV1().Namespaces().Create(ctx,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := tg.cs.CoreV1().Namespaces().Delete(ctx, ns, metav1.DeleteOptions{}); err != nil {
+			t.Errorf("deleting %s: %v", ns, err)
+		}
+	})
+	zero := int64(0)
+	if _, err := tg.cs.CoreV1().Pods(ns).Create(ctx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "box", Labels: map[string]string{"app": "box"}},
+		Spec: corev1.PodSpec{
+			TerminationGracePeriodSeconds: &zero,
+			Containers: []corev1.Container{{
+				Name: "box", Image: "busybox:1.37", Command: []string{"sleep", "3600"},
+			}},
+		},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	err = wait.PollUntilContextTimeout(ctx, time.Second, 3*time.Minute, true, func(ctx context.Context) (bool, error) {
+		p, gerr := tg.cs.CoreV1().Pods(ns).Get(ctx, "box", metav1.GetOptions{})
+		return gerr == nil && p.Status.Phase == corev1.PodRunning, nil
+	})
+	if err != nil {
+		t.Fatalf("pod box never ran: %v", err)
+	}
+	return tg, ns
+}
+
+func TestIntegrationExec(t *testing.T) {
+	tg, _ := itTarget(t)
+	ctx := t.Context()
+	exec := func(stdin string, argv ...string) *chaos.ExecReply {
+		t.Helper()
+		r, err := tg.Exec(ctx, &chaos.ExecReq{Component: "box", Argv: argv, Stdin: []byte(stdin)})
+		if err != nil {
+			t.Fatalf("exec %v: %v", argv, err)
+		}
+		return r
+	}
+
+	r := exec("", "echo", "hello")
+	if r.GetExitCode() != 0 || string(r.GetStdout()) != "hello\n" || len(r.GetStderr()) != 0 {
+		t.Errorf("echo: exit %d, stdout %q, stderr %q", r.GetExitCode(), r.GetStdout(), r.GetStderr())
+	}
+	// A failing command is a reply with its exit status, not an error, and
+	// keeps both streams apart.
+	r = exec("", "sh", "-c", "echo out; echo err >&2; exit 3")
+	if r.GetExitCode() != 3 || string(r.GetStdout()) != "out\n" || string(r.GetStderr()) != "err\n" {
+		t.Errorf("exit 3: exit %d, stdout %q, stderr %q", r.GetExitCode(), r.GetStdout(), r.GetStderr())
+	}
+	r = exec("piped in", "cat")
+	if r.GetExitCode() != 0 || string(r.GetStdout()) != "piped in" {
+		t.Errorf("stdin: exit %d, stdout %q", r.GetExitCode(), r.GetStdout())
+	}
+	// A command that is not there fails, whichever way the runtime says so.
+	got, err := tg.Exec(ctx, &chaos.ExecReq{Component: "box", Argv: []string{"/no/such/command"}})
+	if err == nil && got.GetExitCode() == 0 {
+		t.Error("a missing command reported success")
+	}
+}
+
+func TestIntegrationWipePaths(t *testing.T) {
+	tg, _ := itTarget(t)
+	ctx := t.Context()
+	run := func(argv ...string) *chaos.ExecReply {
+		t.Helper()
+		r, err := tg.Exec(ctx, &chaos.ExecReq{Component: "box", Argv: argv})
+		if err != nil {
+			t.Fatalf("exec %v: %v", argv, err)
+		}
+		return r
+	}
+	if r := run("sh", "-c", "mkdir -p /tmp/data/sub && touch /tmp/data/sub/f /tmp/keep"); r.GetExitCode() != 0 {
+		t.Fatalf("setup: exit %d: %s", r.GetExitCode(), r.GetStderr())
+	}
+	if _, err := tg.WipePaths(ctx, &chaos.WipeReq{Component: "box", Paths: []string{"/tmp/data"}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := run("test", "-e", "/tmp/data"); r.GetExitCode() == 0 {
+		t.Error("/tmp/data survived the wipe")
+	}
+	if r := run("test", "-e", "/tmp/keep"); r.GetExitCode() != 0 {
+		t.Error("the wipe removed /tmp/keep, which it was not given")
+	}
+	// rm -rf of a path it may not remove fails, and the wipe says so.
+	_, err := tg.WipePaths(ctx, &chaos.WipeReq{Component: "box", Paths: []string{"/proc/1"}})
+	if err == nil || !strings.Contains(err.Error(), "exit") {
+		t.Errorf("wiping /proc/1: err = %v, want the failed rm reported", err)
+	}
+}
