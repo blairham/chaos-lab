@@ -1,0 +1,557 @@
+syntax = "proto3";
+
+// Package chaoslab is the chaos-lab plugin contract. The proto package is
+// deliberately NOT "plugin": hashicorp/go-plugin's internal broker/controller
+// protos register messages (including an "Empty") under proto package "plugin",
+// and a global-registry collision panics at init.
+//
+// Two services define the boundary:
+//   Scenario — host -> plugin. The host lists, describes, and runs scenarios.
+//   Target   — plugin -> host. The generic, DOMAIN-FREE primitive surface a
+//              scenario drives (kill a pod, tail a log, produce to Kafka, …).
+//              Per-language SDKs compose these primitives into typed helpers;
+//              no domain nouns appear here.
+//   Environment — host -> provider. Stands up (or describes) the environment a
+//              scenario runs against: k5, kind-compose, or anything else that
+//              can hand back a kube context, a namespace and a component map.
+package chaoslab;
+
+option go_package = "github.com/blairham/chaos-lab/pkg/chaos;chaos";
+
+// ── host -> plugin ──────────────────────────────────────────────────────────
+service Scenario {
+  rpc List(Empty) returns (ScenarioList);
+  rpc Describe(DescribeRequest) returns (ScenarioInfo);
+  // Run streams progress (steps/log lines) and ends with exactly one Verdict.
+  // The request carries target_endpoint (a host-owned unix socket) the plugin
+  // dials to drive the Target service.
+  rpc Run(RunRequest) returns (stream RunEvent);
+}
+
+// ── plugin -> host (generic primitives; the host stays domain-free) ──────────
+service Target {
+  rpc Info(Empty) returns (TargetInfo);
+
+  // observe
+  rpc HttpReady(Component) returns (HttpCode);
+  rpc HttpRequest(HttpReq) returns (HttpResp);
+  rpc LogLinesSince(LogReq) returns (LogLines);
+  rpc WaitForCrashLoop(CrashReq) returns (BoolReply);
+  // PodMetric scrapes <component>[:port]/metrics and returns the values of
+  // metric_name whose labels contain every pair in labels, keyed by the series' own
+  // labels rendered canonically (`code="200",method="GET"`, sorted by name; "" for an
+  // unlabeled series). Histograms and summaries need no special form: the exposition
+  // format exposes their parts as suffixed series, so ask for foo_bucket / foo_sum /
+  // foo_count. A metric present with no matching series is an EMPTY reply, not an
+  // error — a counter not yet incremented for that label set is a legitimate
+  // assertion, and distinct from an unreachable component.
+  rpc PodMetric(PodMetricReq) returns (PodMetricReply);
+  // PodReady reports ONE instance's orchestrator-level readiness — the platform's
+  // own verdict (k8s pod Ready condition), NOT the app's self-report. HttpReady hits
+  // the app's readiness endpoint directly; PodReady asks whether the platform ACTED on
+  // it (took the instance out of the Service / rotation). The two diverge when the
+  // readiness PROBE is misconfigured (e.g. a TCP probe that never reads /ready), so a
+  // scenario asserting a fail-closed instance actually leaves rotation needs this, not
+  // just the app's 503. Implemented by the kubernetes-backed targets (kube, chaosmesh);
+  // the compose ones REFUSE it with a reason rather than answering, because there is no
+  // orchestrator to ask and docker's healthcheck is the app's own probe — returning that
+  // would duplicate HttpReady in exactly the case these two exist to tell apart.
+  // Domain-free: readiness is an infra noun.
+  rpc PodReady(PodRef) returns (BoolReply);
+  // ListPods names a component's live instances (pods / scaled containers), so a
+  // scenario can address ONE instance of a replicated component — per-instance logs
+  // (LogReq.pod), per-instance HTTP (HttpReq.pod), per-instance faults (DeletePod).
+  // A single-replica component returns one name. Generic: instances are an infra
+  // noun; which instance "leads" (or matters) is scenario knowledge.
+  rpc ListPods(Component) returns (PodList);
+
+  // infra fault
+  rpc HardKill(Component) returns (Empty);
+  rpc GracefulStop(Component) returns (Empty);
+  rpc Scale(ScaleReq) returns (Empty);
+  // DeletePod faults ONE instance of a replicated component: graceful=false is a
+  // grace-0 SIGKILL (the OOM/node-loss shape), graceful=true a default-grace delete
+  // (SIGTERM + drain — the deploy/reschedule shape). On kube the Deployment recreates
+  // the pod, so this is also the per-instance restart primitive (unlike Scale, which
+  // takes the WHOLE component down and back).
+  rpc DeletePod(DeletePodReq) returns (Empty);
+  // WipePaths deletes the given paths inside a component's writable filesystem —
+  // the generic "lose this state" primitive (e.g. a message store that must not
+  // survive a crash). Domain meaning (WHICH paths model WHAT loss) lives in the
+  // scenario or an extension; the host just removes files. Targets whose faults
+  // already lose ephemeral state wholesale (kube: pod deletion drops the
+  // emptyDir) may leave it Unimplemented.
+  rpc WipePaths(WipeReq) returns (Empty);
+
+  // Ext routes a named operation to a loaded extension plugin (the one that
+  // declared the op). The payload is opaque to the host in BOTH directions — an
+  // extension and its calling scenarios agree on the encoding. This is how
+  // domain vocabularies (a database failover, a queue drain, …) extend the target
+  // surface without the host learning a domain noun.
+  rpc Ext(ExtReq) returns (ExtResp);
+
+  // chaos mesh (native faults realized as Chaos Mesh CRs). InjectChaosMesh
+  // applies a CR of the given kind+spec; WaitChaosInjected blocks until the
+  // experiment reports AllInjected; RevertChaosMesh deletes it (recovers the
+  // fault). A scenario's typical shape is inject -> wait -> assert -> revert.
+  rpc InjectChaosMesh(ChaosMeshReq) returns (ChaosMeshHandle);
+  rpc WaitChaosInjected(ChaosMeshHandle) returns (BoolReply);
+  rpc RevertChaosMesh(ChaosMeshHandle) returns (Empty);
+
+  // messaging / state primitives (SDKs build domain helpers on these)
+  rpc ProduceKafka(KafkaProduceReq) returns (Empty);
+  rpc CreateTopics(CreateTopicsReq) returns (Empty);
+  // DeleteTopics deletes topics on the rig's Kafka (unknown-topic is not an
+  // error). The per-topic fault CreateTopics' inverse enables: vanish one live
+  // topic under a component and assert it detects the loss — a network
+  // partition can't express this, since it cuts every topic at once.
+  rpc DeleteTopics(DeleteTopicsReq) returns (Empty);
+  rpc ConsumeKafkaSince(KafkaConsumeReq) returns (BoolReply);
+  // KafkaBootstrap returns the target's host-reachable Kafka bootstrap servers, so a
+  // scenario that needs to drive its OWN admin/producer/consumer client (e.g. reproduce
+  // a concurrent-CreateTopics race the primitives can't express) can dial the broker
+  // directly. Domain-free: it's just the address string; the scenario supplies meaning.
+  rpc KafkaBootstrap(Empty) returns (StringReply);
+  rpc RedisSet(RedisKV) returns (Empty);
+  rpc RedisSAdd(RedisKV) returns (Empty);
+  rpc RedisScan(RedisPattern) returns (RedisKeys);
+
+  // Exec runs a command inside a rig component and returns its exit code +
+  // captured output. Generic and domain-free: the compose target maps it to
+  // `docker compose exec -T <component> <argv...>` (feeding `stdin`), so a
+  // scenario can drive a component's own CLI / pipe a payload into a client
+  // (e.g. psql) to seed state a primitive doesn't cover. Any domain meaning
+  // (the SQL, the CLI args) lives in the scenario, never here.
+  rpc Exec(ExecReq) returns (ExecReply);
+}
+
+// ── common ───────────────────────────────────────────────────────────────────
+message Empty {}
+message BoolReply { bool value = 1; }
+message StringReply { string value = 1; }
+
+// ── extensions (host -> extension plugin) ────────────────────────────────────
+// An extension plugin adds named ops (routed via Target.Ext) and capability
+// strings to targets, composing the same generic Target primitives scenarios
+// use — it adds vocabulary, not privileged host access. Discovery mirrors
+// scenarios: "*-extension" binaries dispensed over go-plugin.
+service Extension {
+  rpc DescribeExtension(Empty) returns (ExtensionInfo);
+  // Call executes one op. target_endpoint is the CURRENT run's host Target
+  // socket — the extension dials it to compose primitives, exactly like a
+  // scenario child. Stateless per call, so concurrent runs can't cross wires.
+  rpc Call(ExtCallReq) returns (ExtResp);
+}
+
+message ExtensionInfo {
+  string name = 1;
+  // Op names this extension serves (namespaced by convention, e.g.
+  // "example.evict"). Target.Ext routes on these.
+  repeated string ops = 2;
+  // Capability strings the extension ADDS to a target (e.g. "kv-probe").
+  // The host advertises them on targets where `requires` holds, and the SKIP
+  // gate then admits scenarios needing them.
+  repeated string provides = 3;
+  // Capability strings the target must already have for this extension to
+  // function (e.g. "infra-fault"). Empty = works everywhere.
+  repeated string requires = 4;
+}
+
+message ExtCallReq {
+  string op = 1;
+  bytes payload = 2;         // opaque scenario<->extension contract
+  string target_endpoint = 3; // unix:///path of this run's Target service
+}
+
+message ExtReq {
+  string op = 1;
+  bytes payload = 2;
+}
+message ExtResp { bytes payload = 1; }
+
+message WipeReq {
+  string component = 1;
+  repeated string paths = 2;
+}
+
+// DEPRECATED: the enum froze the capability
+// vocabulary — a new domain need meant a proto change. Capabilities are now
+// free-form strings (ScenarioInfo.required_caps / TargetInfo.capability_names);
+// the host's SKIP gating compares sets and never needs meanings. Core reserves
+// the names in the canonical mapping (infra-fault, chaos-mesh, kafka-admin, …);
+// extensions mint their own. The enum remains readable for older SDKs/bridges
+// during the transition (the host maps values onto the canonical strings) and
+// will be removed in a future major version.
+enum Capability {
+  CAP_UNSPECIFIED = 0;
+  CAP_INFRA_FAULT = 1;
+  // 2 and 3 named domain capabilities in the contract this one descends from.
+  // The numbers are frozen so plugins built against it still decode; the host
+  // maps them onto their original strings (see legacy.go). Never reuse them.
+  CAP_LEGACY_2 = 2;
+  CAP_LEGACY_3 = 3;
+  CAP_STATE_DUMP = 4;
+  CAP_CONFIG_FAULT = 5;
+  CAP_KAFKA_ADMIN = 6;
+  CAP_METRICS_SCRAPE = 7;
+  CAP_CHAOS_MESH = 8;
+  // Pod-scoped addressing of replicated components (ListPods / LogReq.pod /
+  // HttpReq.pod / DeletePod against a component at replicas > 1). Advertised by
+  // targets whose rigs can actually replicate a component (kube); compose maps
+  // instances to its single container, so it does not advertise this.
+  CAP_POD_SCOPED = 9;
+}
+
+// Status is a verdict's outcome. PASS is 0 for historical reasons, which makes it
+// the proto3 default: a Verdict whose status was never assigned reads as PASS.
+// The values cannot be renumbered (every compiled plugin would flip meaning), so
+// an unset status is detected with Verdict.status_set instead — see Verdict.
+// A value outside this enum is an UNKNOWN status: the host records it as-is and
+// `k5 run` exits non-zero for it, like FAIL.
+enum Status {
+  STATUS_PASS = 0;
+  STATUS_FAIL = 1;
+  STATUS_SKIP = 2;
+}
+
+// RigSpec is a generic description of the infrastructure a scenario needs in its
+// rig: a list of opaque component names, tuning knobs, and per-component env
+// overrides. The host never interprets it: it hands it to the environment
+// provider, which maps component names onto whatever it deploys. A provider that
+// only attaches to an existing environment ignores it.
+message RigSpec {
+  repeated string components = 1;
+  map<string, string> knobs = 2;
+  // env_overrides[component].env are environment variables applied to that
+  // component when the rig provisions it — how a scenario "sets the stage" (e.g.
+  // a feature flag for an on/off A/B). An entry for a component
+  // not in `components` is ignored.
+  map<string, EnvOverride> env_overrides = 3;
+}
+
+// EnvOverride is the env-var bag applied to one rig component (proto3 map values
+// cannot themselves be maps, so the per-component env is wrapped in a message).
+message EnvOverride {
+  map<string, string> env = 1;
+}
+
+// ── Scenario service messages ─────────────────────────────────────────────────
+message ScenarioList { repeated ScenarioInfo scenarios = 1; }
+message DescribeRequest { string name = 1; }
+message ScenarioInfo {
+  string name = 1;
+  string description = 2;
+  // DEPRECATED: enum form, still emitted by older SDKs/bridges; the host maps
+  // values onto the canonical strings. New SDKs fill required_caps.
+  repeated Capability required = 3;
+  RigSpec rig = 4;
+  // Free-form capability strings this scenario requires (core-reserved names
+  // like "infra-fault"/"chaos-mesh", or extension-minted like "kv-probe").
+  repeated string required_caps = 5;
+  // Declarative alternative to rig: environment files (a k5 stack, a compose
+  // file, ...) passed to the provider as-is. The host never reads them; relative
+  // paths are resolved against the run's working directory before they are
+  // sent. When set, providers ignore rig.
+  repeated string stack_files = 6;
+}
+
+message RunRequest {
+  string scenario = 1;
+  string target_endpoint = 2; // unix:///path the plugin dials for the Target service
+  string run_token = 3;       // per-run id, NOT verified: the Target socket's 0700 dir is its access control
+  map<string, string> params = 4;
+}
+
+message RunEvent {
+  oneof kind {
+    Step step = 1;
+    LogLine log = 2;
+    Verdict verdict = 3;
+  }
+}
+message Step {
+  string text = 1;
+  int64 ts_unix_nanos = 2;
+}
+message LogLine {
+  string line = 1;
+  string component = 2;
+  int64 ts_unix_nanos = 3;
+}
+// Verdict ends a Run stream. The host treats the FIRST verdict as final: events
+// after it are dropped, and a later verdict with a different status turns the
+// run into a FAIL (a scenario that both passed and failed did not pass).
+message Verdict {
+  Status status = 1;
+  string summary = 2;
+  repeated string steps = 3;
+  // status_set is true when the SDK asserts `status` was deliberately chosen.
+  // Every current SDK sends true, and converts a verdict whose status the author
+  // never set (Go `scenario.Verdict{}`, Node `{}`, Python `chaos_pb2.Verdict()`,
+  // C# `null`) into an explicit FAIL first. An older plugin never sends the field,
+  // so it reads false; the host then fails closed ONLY on the one shape that is
+  // indistinguishable from "never set": status PASS with an empty summary. A
+  // legacy PASS that carries a summary is still a PASS.
+  bool status_set = 4;
+}
+
+// ── Target service messages ───────────────────────────────────────────────────
+message TargetInfo {
+  string name = 1;
+  // The target's free-form label (an environment or provider name). Field 2 on
+  // the wire, as in the contract this one descends from.
+  string label = 2;
+  // DEPRECATED: enum form, kept for older SDKs/bridges reading Info client-side;
+  // the host maps values onto the canonical strings. New code reads
+  // capability_names.
+  repeated Capability capabilities = 3;
+  // Free-form capability strings, including any extension-provided ones the
+  // host merged in for this target.
+  repeated string capability_names = 4;
+}
+
+message Component { string component = 1; }
+message HttpCode { int32 code = 1; }
+
+message HttpReq {
+  string method = 1;
+  string component = 2;
+  string path = 3;
+  map<string, string> headers = 4;
+  bytes body = 5;
+  // Optional: address ONE instance of the component (a ListPods name). Empty = the
+  // component's service address (whatever instance that routes to).
+  string pod = 6;
+}
+message HttpResp {
+  int32 code = 1;
+  map<string, string> headers = 2;
+  bytes body = 3;
+}
+
+message LogReq {
+  string component = 1;
+  int64 since_unix_nanos = 2;
+  // Optional: read ONE instance's logs (a ListPods name). Empty = all instances
+  // merged (the historical behavior — fine at one replica, ambiguous at N).
+  string pod = 3;
+}
+message LogLines { repeated string lines = 1; }
+
+message PodList {
+  repeated string pods = 1;
+  // statuses[i] describes pods[i]. Added after the wire was frozen: older
+  // Targets leave it empty, and older scenarios ignore it.
+  repeated PodStatus statuses = 2;
+}
+
+// PodStatus is what a scenario needs to tell a container restarted in place
+// (same uid, restarts up) from a pod replaced by its controller (new uid).
+message PodStatus {
+  string name = 1;
+  string uid = 2;
+  // Restarts of every container in the pod, summed.
+  int32 restarts = 3;
+  bool ready = 4;
+}
+
+// PodRef names ONE instance of a component (a ListPods name) for a per-instance query.
+message PodRef {
+  string component = 1;
+  string pod = 2;
+}
+
+message DeletePodReq {
+  string component = 1;
+  string pod = 2;
+  // false = grace-0 SIGKILL (OOM/node-loss shape); true = default-grace delete
+  // (SIGTERM + drain — the deploy/reschedule shape).
+  bool graceful = 3;
+}
+
+message CrashReq {
+  string component = 1;
+  int64 timeout_ms = 2;
+}
+
+message ScaleReq {
+  string component = 1;
+  int32 replicas = 2;
+}
+
+message KafkaProduceReq {
+  string topic = 1;
+  string key = 2;
+  bytes value = 3;
+  map<string, string> headers = 4;
+}
+message CreateTopicsReq {
+  repeated string topics = 1;
+  int32 partitions = 2;
+  int32 replication_factor = 3;
+}
+message DeleteTopicsReq { repeated string topics = 1; }
+message KafkaConsumeReq {
+  string topic = 1;
+  int64 since_unix_nanos = 2;
+  string substr = 3;
+  int64 timeout_ms = 4;
+}
+
+// RedisKV doubles for SET (key,value) and SADD (key=set, value=member).
+message RedisKV {
+  string key = 1;
+  string value = 2;
+}
+message RedisPattern { string pattern = 1; }
+message RedisKeys { repeated string keys = 1; }
+
+// ExecReq runs argv inside a component (no shell unless argv invokes one);
+// stdin is fed to the process (empty = none).
+message ExecReq {
+  string component = 1;
+  repeated string argv = 2;
+  bytes stdin = 3;
+}
+message ExecReply {
+  int32 exit_code = 1;
+  bytes stdout = 2;
+  bytes stderr = 3;
+}
+
+message PodMetricReq {
+  string component = 1;
+  int32 port = 2;
+  string metric_name = 3;
+  map<string, string> labels = 4;
+}
+message PodMetricReply { map<string, double> values = 1; }
+
+// ChaosMeshReq describes a Chaos Mesh experiment to apply. spec_json is the CR's
+// .spec (the SDKs build it from typed helpers); duration, if set, is merged into
+// spec.duration. dry_run renders the CR (returned in ChaosMeshHandle.rendered_yaml)
+// without touching the cluster.
+message ChaosMeshReq {
+  string kind = 1; // PodChaos, NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos, TimeChaos, …
+  string spec_json = 2;
+  string duration = 3;
+  string name = 4; // optional; generated if empty
+  bool dry_run = 5;
+  // Added after the wire was frozen. When set, the Target fills spec.selector
+  // (and for IOChaos/PodChaos container faults, spec.containerNames) from the
+  // environment's descriptor for this component, so a fault selects the same
+  // pods every other primitive does, on any provider. Empty = spec_json's own
+  // selector, as before.
+  string component = 6;
+  // When set, spec.target.selector (NetworkChaos's other side) is filled from
+  // this component's descriptor.
+  string target_component = 7;
+}
+message ChaosMeshHandle {
+  string name = 1;
+  string namespace = 2;
+  string kind = 3;
+  string rendered_yaml = 4; // populated on dry_run
+}
+
+// ── host -> environment provider ─────────────────────────────────────────────
+// Environment is how chaos-lab gets something to run a scenario against without
+// knowing how it was built. A provider is a "*-provider" binary dispensed over
+// go-plugin (k5, kind-compose, or anything that can stand up workloads on a
+// cluster). It answers with an EnvironmentDescriptor: a kube context, a
+// namespace and a map from component name to the pods that implement it. The
+// host then implements every Target primitive itself, against plain
+// Kubernetes, from that descriptor alone. A provider never sees a scenario.
+service Environment {
+  rpc DescribeProvider(Empty) returns (ProviderInfo);
+  // Provision stands up the environment a scenario declared (its RigSpec or
+  // its environment files) and streams progress. The stream's last event is
+  // `ready`, carrying the descriptor; a stream that ends without one failed.
+  rpc Provision(ProvisionRequest) returns (stream ProvisionEvent);
+  // Attach describes an environment that already exists. Nothing is created,
+  // and the host never calls Teardown after it.
+  rpc Attach(AttachRequest) returns (EnvironmentDescriptor);
+  // Teardown removes what Provision stood up for run_id. The host calls it
+  // after EVERY Provision, failed or interrupted ones included, so it must be
+  // safe after a partial or zero provision.
+  rpc Teardown(TeardownRequest) returns (stream ProvisionEvent);
+}
+
+message ProviderInfo {
+  string name = 1;
+  string version = 2;
+  bool can_provision = 3;
+  bool can_attach = 4;
+  // Capabilities this provider's environments can add (a superset of any one
+  // descriptor's capability_names). The host gates on it BEFORE provisioning,
+  // so a scenario no environment of this provider could satisfy is skipped
+  // without standing anything up.
+  repeated string capability_names = 5;
+}
+
+message ProvisionRequest {
+  // Unique per run. A provider names what it creates after it, so two runs
+  // never share a namespace and Teardown knows exactly what is its own.
+  string run_id = 1;
+  RigSpec rig = 2;
+  // ScenarioInfo.stack_files, resolved to absolute paths.
+  repeated string environment_files = 3;
+  string work_dir = 4;
+  // Provider options from the command line (--provider-opt key=value). Opaque
+  // to the host.
+  map<string, string> options = 5;
+}
+
+message AttachRequest {
+  map<string, string> options = 1;
+}
+
+message TeardownRequest {
+  string run_id = 1;
+  map<string, string> options = 2;
+}
+
+message ProvisionEvent {
+  oneof kind {
+    Step step = 1;
+    LogLine log = 2;
+    EnvironmentDescriptor ready = 3;
+  }
+}
+
+message EnvironmentDescriptor {
+  // Always explicit: the host never falls back to the current context.
+  string kube_context = 1;
+  // Kubeconfig file; "" = kubectl's default loading rules.
+  string kubeconfig = 2;
+  // Namespace of every component that does not name its own.
+  string namespace = 3;
+  map<string, ComponentRef> components = 4;
+  // Capabilities this environment adds beyond what the host implements on any
+  // cluster (e.g. "kafka-admin" when it has a broker at endpoints["kafka"]).
+  repeated string capability_names = 5;
+  // Reported as TargetInfo.label.
+  string label = 6;
+  // Named, host-reachable addresses: "kafka" -> "127.0.0.1:9092",
+  // "redis" -> "127.0.0.1:6379". The Kafka and Redis primitives read these.
+  map<string, string> endpoints = 7;
+}
+
+message ComponentRef {
+  // Pod label selector. Required.
+  map<string, string> selector = 1;
+  // "" = EnvironmentDescriptor.namespace.
+  string namespace = 2;
+  // The controller Scale and GracefulStop act on: "Deployment" or
+  // "StatefulSet". Empty means the component cannot be scaled.
+  string workload_kind = 3;
+  string workload_name = 4;
+  // Container port HttpReady and HttpRequest reach. 0 = the first port the
+  // chosen container declares.
+  int32 http_port = 5;
+  // Container for logs and exec. "" = the container named like the component,
+  // else the pod's only container.
+  string container = 6;
+  // HttpReady's path. "" = "/ready".
+  string ready_path = 7;
+}

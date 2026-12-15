@@ -1,0 +1,38 @@
+# The environment chaos-lab's kind-compose sample drives: a two-replica HTTP
+# api that is ready only while it can reach redis.
+#
+# Every service under test needs a restart policy: kind-compose maps
+# compose's default (restart: "no") to restartPolicy Never, so a killed
+# container would stay dead.
+name: chaos-basic
+services:
+  redis:
+    image: redis:7.4
+    restart: always
+    # Every write is appended to /data, so a disk fault on the volume makes
+    # redis refuse writes (MISCONF, the api's /write) while reads go on, and
+    # accept them again once the AOF can be written. Not appendfsync always:
+    # under it redis exits on the first AOF write error, and readiness fails
+    # with it.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--dir", "/data"]
+    volumes: ["data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
+  api:
+    build: ./api
+    restart: always
+    scale: 2
+    environment:
+      REDIS_ADDR: redis:6379
+    expose: ["8080"]
+    # distroless has no shell or curl: the binary checks itself.
+    healthcheck:
+      test: ["CMD", "/api", "-check"]
+      interval: 2s
+      retries: 15
+    depends_on:
+      redis: {condition: service_healthy}
+volumes:
+  data: {}

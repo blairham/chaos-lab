@@ -1,0 +1,41 @@
+name: CodeQL
+
+# Static analysis, in its own workflow rather than in ci.yml because GitHub's
+# code-scanning surface and OpenSSF Scorecard's SAST check both look for it
+# under this name. Its `Analyze` check is required on main alongside CI's.
+#
+# Rendered from blairham/.github baseline/codeql.yml.tmpl by `make sync`.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '42 4 * * 4'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: go
+          # The extended pack: these repositories handle credentials, signing
+          # and untrusted input, which is what it is for.
+          queries: security-extended
+      - uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

@@ -1,0 +1,61 @@
+BINARY_NAME := chaos-lab
+BUILD_DIR := build
+PLUGIN_DIR := bin/plugins
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+# Where `make install` puts the binaries. Set explicitly: under asdf, `go` runs with GOBIN pointing at
+# the Go version's own folder, which is not on PATH and disappears on the next Go upgrade.
+INSTALL_DIR ?= $(shell go env GOPATH)/bin
+LDFLAGS := -ldflags "-X github.com/blairham/chaos-lab/command.Version=$(VERSION)"
+
+.PHONY: all build examples install test fmt vet tidy proto clean check
+
+all: build
+
+build:
+	@mkdir -p $(BUILD_DIR)
+	go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/chaos-lab
+	go build -o $(BUILD_DIR)/exec-scenario ./cmd/exec-scenario
+
+# Every example scenario, as bin/plugins/<name>-scenario (the default plugin dir).
+examples:
+	@mkdir -p $(PLUGIN_DIR)
+	@for d in examples/scenarios/go/*/; do \
+		n=$$(basename $$d); go build -o $(PLUGIN_DIR)/$$n-scenario ./$$d || exit 1; \
+	done
+
+install:
+	GOBIN=$(INSTALL_DIR) go install $(LDFLAGS) ./cmd/chaos-lab
+	GOBIN=$(INSTALL_DIR) go install ./cmd/exec-scenario
+	@echo "installed $(INSTALL_DIR)/$(BINARY_NAME) and $(INSTALL_DIR)/exec-scenario"
+
+test:
+	go test -race ./...
+
+fmt:
+	go tool gofumpt -w . 2>/dev/null || gofmt -w .
+
+vet:
+	go vet ./...
+
+tidy:
+	go mod tidy
+
+# Regenerate the Go stubs after changing pkg/chaos/chaos.proto. Needs protoc on PATH; the two Go
+# plugins are built at their pinned versions into build/tools and passed explicitly, so neither a
+# shim nor whatever happens to be on PATH decides what the stubs are generated with.
+TOOLS_DIR := $(CURDIR)/$(BUILD_DIR)/tools
+proto:
+	@mkdir -p $(TOOLS_DIR)
+	GOBIN=$(TOOLS_DIR) go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
+	GOBIN=$(TOOLS_DIR) go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.1
+	cd pkg/chaos && protoc \
+		--plugin=protoc-gen-go=$(TOOLS_DIR)/protoc-gen-go \
+		--plugin=protoc-gen-go-grpc=$(TOOLS_DIR)/protoc-gen-go-grpc \
+		--go_out=. --go_opt=paths=source_relative \
+		--go-grpc_out=. --go-grpc_opt=paths=source_relative chaos.proto
+
+clean:
+	rm -rf $(BUILD_DIR) $(PLUGIN_DIR) coverage.out coverage.html
+
+# There is no lint target: golangci-lint runs as a pre-commit hook and in CI.
+check: vet test

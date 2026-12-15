@@ -1,0 +1,63 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+// Command cpustress-scenario burns CPU in a component's pods with a Chaos Mesh
+// StressChaos and asserts it stays ready throughout. The evidence the stress
+// ran is Chaos Mesh's own AllInjected: chaos-lab cannot read pod metrics yet
+// (PodMetric), so the load itself is not measured. Needs chaos-mesh.
+//
+//	chaos-lab run -s CPUStressStaysReady --set component=api ...
+package main
+
+import (
+	"context"
+	"time"
+
+	"github.com/blairham/chaos-lab/sdk/go/scenario"
+)
+
+type cpuStress struct{}
+
+func (cpuStress) Name() string { return "CPUStressStaysReady" }
+
+func (cpuStress) Description() string {
+	return "Burn CPU in a component's pods; assert it stays ready under the load."
+}
+
+func (cpuStress) Required() []scenario.Capability {
+	return []scenario.Capability{scenario.ChaosMesh}
+}
+
+func (cpuStress) Run(ctx context.Context, t *scenario.Target) scenario.Verdict {
+	comp := t.Param("component")
+	if comp == "" {
+		return t.Fail("--set component=<name> is required")
+	}
+	if !t.WaitForReady(ctx, comp, 200, time.Minute) {
+		return t.Fail("%s was not ready before the stress", comp)
+	}
+	h, err := t.StressCPU(ctx, comp, 1, 100, "5m")
+	if err != nil {
+		return t.Fail("stress: %v", err)
+	}
+	//nolint:errcheck // a safety net; the run reverts explicitly
+	defer func() { _ = h.Revert(context.WithoutCancel(ctx)) }()
+	if ok, err := h.WaitInjected(ctx); err != nil || !ok {
+		return t.Fail("the stress was not injected: %v", err)
+	}
+	t.Step("CPU stress injected on %s (Chaos Mesh reports AllInjected)", comp)
+	for range 10 {
+		if c, err := t.HTTPReady(ctx, comp); err != nil || c != 200 {
+			return t.Fail("%s answered %d (%v) under CPU stress", comp, c, err)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Step("ready 200 on 10 checks under stress")
+	if err := h.Revert(ctx); err != nil {
+		return t.Fail("revert: %v", err)
+	}
+	t.Step("stress reverted")
+	return t.Pass("%s stayed ready under CPU stress", comp)
+}
+
+func main() { scenario.Serve(cpuStress{}) }

@@ -1,0 +1,32 @@
+name: CI
+
+# Everything that gates a merge is blairham/.github's go-ci.yml: Pre-commit,
+# Detect changed files, Build and test (Ubuntu and macOS: unix socket paths are
+# length-limited differently on each) and Fuzz. Its
+# checks report as `CI / <job>`.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    # A squash merge lands a tree no pull request built, so main gets its own run.
+    branches: [main]
+  schedule:
+    # Weekly, for go-ci.yml's Fuzz job, which explores on main and on this
+    # schedule but never on a pull request.
+    - cron: '23 6 * * 3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI
+    uses: blairham/.github/.github/workflows/go-ci.yml@c967c74c992b06535864324f11ac4ac1e4fc09c1 # v0.0.5
+    with:
+      os: '["ubuntu-latest", "macos-latest"]'
+      # The chaos-lab binary with its release ldflags, then everything else.
+      build-command: make build && go build ./... && go vet ./...

@@ -1,0 +1,56 @@
+name: Bug report
+description: Something chaos-lab got wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **If chaos-lab acted on a cluster, kube context or
+        pod a run did not name, that is a security issue**
+        -- report it privately through Security → Report a vulnerability, not
+        here.
+
+        Environment files and provider options can name hosts and paths. Paste only
+        what reproduces the problem, and redact anything private.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: "`chaos-lab version`, and the provider's version if one was used."
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - run (the runner, skips, teardown)
+        - list, providers or history
+        - attach (-attach flags or file)
+        - Kubernetes target (kill, logs, HTTP, exec, scale)
+        - Chaos Mesh faults
+        - the Go SDK (scenario or provider)
+        - exec-scenario (non-Go scenarios)
+        - Homebrew formula
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Operating system, architecture, container runtime and install method
+      description: e.g. macOS 15 arm64 / colima 0.9 / Homebrew; Ubuntu 24.04 amd64 / Docker 29 / go install
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The command you ran, the scenario, and the provider or -attach description.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: chaos-lab's output for the run. Redact anything private.
+      render: shell

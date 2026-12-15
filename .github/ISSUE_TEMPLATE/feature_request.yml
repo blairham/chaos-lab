@@ -1,0 +1,23 @@
+name: Feature request
+description: Something chaos-lab should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like chaos-lab to do?
+      description: The problem first, then the change you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - a new fault or Target primitive
+        - the runner or CLI
+        - the plugin contract (chaos.proto)
+        - an SDK (Go, or a new language)
+        - something else
+    validations:
+      required: true

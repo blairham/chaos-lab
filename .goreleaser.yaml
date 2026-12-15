@@ -1,0 +1,123 @@
+version: 2
+
+# GoReleaser configuration for chaos-lab
+# See: https://goreleaser.com
+project_name: chaos-lab
+
+builds:
+  - id: chaos-lab
+    binary: chaos-lab
+    main: ./cmd/chaos-lab
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/blairham/chaos-lab/command.Version={{.Version}}
+  # The bridge that lets a non-Go scenario (Node, Python, C#) run as a plugin.
+  - id: exec-scenario
+    binary: exec-scenario
+    main: ./cmd/exec-scenario
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+
+archives:
+  - id: default
+    ids:
+      - chaos-lab
+      - exec-scenario
+    formats:
+      - tar.gz
+    # this name template makes the OS and Arch compatible with the results of uname.
+    name_template: >-
+      {{ .ProjectName }}_ {{- title .Os }}_ {{- if eq .Arch "amd64" }}x86_64 {{- else }}{{ .Arch }}{{ end }}
+
+
+# macOS signing + notarization, matching the other blairham tools. Gated on
+# isEnvSet, so releases still succeed unsigned while the secrets are absent.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids:
+        - chaos-lab
+        - exec-scenario
+      sign:
+        certificate: "{{.Env.MACOS_SIGN_P12}}"
+        password: "{{.Env.MACOS_SIGN_PASSWORD}}"
+      notarize:
+        issuer_id: "{{.Env.MACOS_NOTARY_ISSUER_ID}}"
+        key_id: "{{.Env.MACOS_NOTARY_KEY_ID}}"
+        key: "{{.Env.MACOS_NOTARY_KEY}}"
+        wait: true
+
+checksum:
+  name_template: 'checksums.txt'
+
+# Keyless cosign signatures from the release workflow's identity. Signing
+# checksums.txt covers every archive.
+# See SECURITY.md to verify.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+# The notes are the tag's CHANGELOG.md section, passed by release.yml
+# (go-release.yml) with --release-notes, which replaces the generated commit
+# list. Do not set `changelog.disable`: it skips the stage that reads
+# --release-notes too.
+
+# A formula, not a cask: it builds from the source archive below
+# (`brew install -s`) and pours bottles made from the release's darwin and
+# linux binaries. homebrew_bottles comes from blairham/goreleaser
+# (goreleaser/goreleaser#7342), which release.yml selects with goreleaser-ref;
+# official GoReleaser rejects this key.
+homebrew_bottles:
+  - name: chaos-lab
+    ids:
+      - chaos-lab
+      - exec-scenario
+    repository:
+      owner: blairham
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/blairham/chaos-lab
+    description: Run chaos scenarios against environments that providers stand up
+    license: Apache-2.0
+    # A prerelease does not move the formula.
+    skip_upload: auto
+    test: |
+      system "#{bin}/chaos-lab", "version"
+
+# The tarball the formula's `url` points at, for building from source.
+source:
+  enabled: true
+
+release:
+  draft: false
+  replace_existing_draft: true
+  prerelease: auto
+  mode: replace
+  footer: |
+    **Full Changelog**: https://github.com/blairham/chaos-lab/compare/{{ .PreviousTag }}...{{ .Tag }}

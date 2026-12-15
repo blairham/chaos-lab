@@ -1,0 +1,19 @@
+# Kill one api container through Chaos Mesh, by hand, to see the mechanism
+# chaos-lab's HardKill will use: the pod stays, its restart count rises, and
+# restartPolicy Always brings the container back.
+#
+#   kubectl --context kind-chaos-lab apply -f container-kill.yaml
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: api-container-kill
+  namespace: chaos-basic
+spec:
+  action: container-kill
+  mode: one
+  containerNames: [api]
+  selector:
+    namespaces: [chaos-basic]
+    labelSelectors:
+      kind-compose/project: chaos-basic
+      kind-compose/service: api

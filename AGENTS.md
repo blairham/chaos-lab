@@ -1,0 +1,197 @@
+# AGENTS.md — chaos-lab
+
+Guidance for AI coding agents (Claude Code, Cursor, Copilot, Codex, OpenCode) working in this repo.
+`CLAUDE.md` imports it.
+
+## Project Overview
+
+chaos-lab runs chaos and integration scenarios against environments that other tools stand up.
+Scenarios are plugins in any language; environments come from **providers** (k5, kind-compose, or
+anything else that can deploy workloads to a cluster). chaos-lab itself owns neither: it gets a
+descriptor of the environment from the provider, implements every fault and observation primitive
+against plain Kubernetes, and runs the scenario.
+
+Module `github.com/blairham/chaos-lab`, Go 1.27.
+
+## Quick Reference
+
+| | |
+| --- | --- |
+| `make build` | `build/chaos-lab` and `build/exec-scenario` |
+| `make examples` | every example scenario into `bin/plugins/` (the default plugin dir) |
+| `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
+| `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
+| `make install` | `go install` both binaries |
+
+```sh
+chaos-lab list
+chaos-lab run -s HardKillRecovery --set component=api \
+  -attach -context kind-dev -namespace shop -component api=app=api -port api=8080
+chaos-lab run -s HardKillRecovery --set component=api -provider kind-compose
+chaos-lab providers kind-compose k5
+chaos-lab history
+```
+
+## Project Structure
+
+- `cmd/chaos-lab/` — `main`, one line.
+- `cmd/exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, C#) as a go-plugin
+  plugin; the child speaks plain gRPC on a unix socket.
+- `command/` — the CLI: one type and file per command (`list`, `run`, `providers`, `history`,
+  `version`), `hashicorp/cli` + `jessevdk/go-flags`. Single-dash long options are rewritten to
+  double-dash before parsing (`normalizeFlags`). `command_test.go` fails when an option is missing
+  from its command's help.
+- `pkg/chaos/` — **the contract**: `chaos.proto`, the generated stubs, and the go-plugin handshakes
+  for the three plugin kinds. Imports nothing else from this repo.
+- `sdk/go/scenario/` — Go SDK for scenario authors.
+- `sdk/go/provider/` — Go SDK for provider authors: implement `Provider`, call `Serve`.
+- `internal/host/` — plugin discovery, the per-run Target socket, extension routing, the provider
+  client, and the runner.
+- `internal/kubetarget/` — the Target every run drives: Kubernetes primitives over client-go, built
+  from an `EnvironmentDescriptor` alone.
+- `internal/runstore/` — `~/.chaos-lab/history.jsonl`.
+- `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
+- `examples/scenarios/go/` — example scenarios.
+
+## Code Conventions
+
+- golangci-lint and the formatters run as a **pre-commit hook** and in CI. Never run golangci-lint
+  by hand.
+- Every `.go` file carries the two-line SPDX header (`Apache-2.0`); generated files are exempt.
+- American English, no em dashes in prose.
+- The baseline's synced files (`.golangci.yml`, `.pre-commit-config.yaml`, `.gitleaks.toml`,
+  `.yamllint.yml`, `.editorconfig`, `.github/renovate.json5`, `.github/CODEOWNERS`, the Scorecard and
+  CodeQL workflows) are rendered by `blairham/.github`'s `make sync REPO=chaos-lab`; never hand-edit
+  them.
+
+## CI/CD
+
+- `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test on Ubuntu and macOS,
+  Fuzz); its checks report as `CI / <job>`. `pr-title.yml` requires a Conventional Commit title.
+- Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
+  pull request tags and calls `release.yml`, which runs `go-release.yml`: `chaos-lab` and
+  `exec-scenario` archives, a signed `checksums.txt`, provenance, and the bottled Homebrew formula
+  in `blairham/homebrew-tap` (`homebrew_bottles:`, from the `blairham/goreleaser` fork). No image.
+
+## Architecture
+
+```
+chaos-lab (host) ──go-plugin──> *-provider     Environment: Provision / Attach / Teardown
+                 ──go-plugin──> *-scenario     Scenario: List / Describe / Run
+                 ──go-plugin──> *-extension    Extension: named ops + capabilities
+      ▲ serves Target on a per-run unix socket ──┘ (the scenario dials it)
+```
+
+A run:
+
+1. Finds the scenario across the loaded `*-scenario` plugins.
+2. **Gates before provisioning**: a required capability that neither the Target's built-ins
+   (`kubetarget.BuiltinCaps`), the extensions, nor the provider's promise
+   (`ProviderInfo.capability_names`) can offer is a SKIP, and nothing is stood up.
+3. Gets an `EnvironmentDescriptor`: `Provision` (Teardown armed first, so a failed or interrupted
+   provision is still torn down, on a context detached from the run's), or `Attach`.
+4. Builds the kube Target from the descriptor, wraps it with extension routing.
+5. **Gates again** on what the environment actually advertised.
+6. Serves Target on a socket in a `0700` dir, runs the scenario, collects the verdict.
+
+### The provider contract (how k5 and kind-compose plug in)
+
+A provider is a binary named `<name>-provider` (in the plugin dir or on PATH) serving the
+`Environment` service. With `sdk/go/provider`:
+
+```go
+type Provider interface {
+	Info(ctx) (*Info, error)
+	Provision(ctx, *ProvisionRequest, Progress) (*Environment, error)
+	Attach(ctx, options map[string]string) (*Environment, error)
+	Teardown(ctx, *TeardownRequest, Progress) error
+}
+func main() { provider.Serve(myProvider{}) }
+```
+
+- **A provider never sees a scenario.** It gets a `RigSpec` (component names, knobs, env overrides)
+  or a list of environment files (a k5 stack, a compose file), absolute paths, and the opaque
+  `-provider-opt` bag.
+- **It answers with a descriptor**: an explicit kube context, a namespace, and per component a pod
+  label selector, plus optionally the controller (`Deployment`/`StatefulSet`) for Scale, the HTTP
+  port, the container and the readiness path. Extra capabilities and named endpoints (`kafka`,
+  `redis`) go in the descriptor too.
+- **Everything is named after `run_id`.** Teardown gets only the run id, and is called after every
+  Provision, failed ones included: it must be idempotent and safe after a zero provision.
+
+Mapping the two known providers:
+
+| | k5 | kind-compose |
+| --- | --- | --- |
+| Provision | `up` of the stack files into a namespace named after `run_id` | `up -d` of the compose files as project `run_id` |
+| selector | `k5s.dev/project` + `k5s.dev/service` | `kind-compose/project` + `kind-compose/service` |
+| Scale | Deployment / StatefulSet | remote targets: StatefulSet for `restart: always`; on kind, bare pods, so no Scale |
+| Teardown | `down` by identity | `down -v` |
+
+Each provider lives in its own repo, importing `sdk/go/provider`. The kind-compose one is
+[`blairham/kind-compose-provider`](https://github.com/blairham/kind-compose-provider): it runs `kind-compose up`/`describe`/`down`,
+and installs a pinned Chaos Mesh on kind clusters. The k5 one does not exist yet.
+
+### The domain-free host
+
+`chaos.proto` and `internal/` carry no domain nouns. Domain meaning lives in scenarios, SDK helpers
+and extensions. Capabilities are free-form strings the host compares and never interprets.
+
+**The wire is frozen where it descends from k5's contract**: proto package `chaoslab`, every field
+and enum number. Plugins built against k5 decode unchanged. Enum values 2 and 3 are renamed
+`CAP_LEGACY_2/3` and still map to their original strings (`pkg/chaos/legacy.go`), and
+`TargetInfo.label` is field 2. Never renumber or reuse a field or value.
+
+### Verdicts and exit codes
+
+The first verdict is final; a later one with a different status makes the run a FAIL. An unset
+status (proto3 default PASS with `status_set` false and an empty summary) is a FAIL. A stream with
+no verdict is a FAIL; a plugin that crashes mid-run is a recorded FAIL.
+
+`chaos-lab run` exits 0 for PASS (and SKIP unless `-fail-on-skip`), 1 for FAIL, an unknown status,
+or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
+
+## What is implemented
+
+Target primitives (`internal/kubetarget`): Info, ListPods, HardKill, DeletePod, PodReady,
+GracefulStop, Scale, LogLinesSince, WaitForCrashLoop, HttpReady, HttpRequest, Exec, WipePaths.
+
+**HardKill and Chaos Mesh.** The Target detects Chaos Mesh by discovery (`podchaos` in
+`chaos-mesh.org/v1alpha1`) and then advertises `chaos-mesh`. With it, HardKill is a `PodChaos`
+container-kill of exactly the component's pods; it returns only once every container's restart
+count has risen (or its pod is gone), and deletes the PodChaos afterwards. Pods keep their names, so
+bare pods (kind-compose on kind) recover under their restart policy. Without Chaos Mesh, HardKill
+is a grace-0 delete and refuses (FailedPrecondition) if any pod has no controller to replace it.
+chaos-lab never installs Chaos Mesh; the provider or the cluster's owner does.
+
+**Chaos Mesh experiments** (`InjectChaosMesh`, `WaitChaosInjected`, `RevertChaosMesh`): PodChaos,
+NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos and TimeChaos. With `component` (and
+`target_component`) on the request, the Target writes the selectors from the descriptor, so a fault
+selects the same pods as every other primitive on any provider. Every selector is pinned to the
+environment's namespaces; one naming another namespace is refused. Wait returns on `AllInjected`;
+Revert deletes and returns once the experiment is gone (recovered). **IOChaos is refused on arm64
+nodes** (FailedPrecondition): Chaos Mesh's arm64 chaos-daemon images, through 2.8.9, ship an x86-64
+`toda`, so the experiment would never inject and its finalizer would hold it forever.
+
+Example scenarios with observable evidence: `HardKillRecovery` (same pod UIDs, restarts up),
+`NetworkPartitionRecovery` (503 while cut off), `NetworkDelayIsVisible` (readiness slows by the
+latency), `DiskFaultRecovery` (writes refused while reads go on), `CPUStressStaysReady` (only Chaos
+Mesh's AllInjected: the load itself is not measured until PodMetric exists).
+
+**Not yet**: PodMetric, the Kafka and Redis primitives (the descriptor's `endpoints` are reserved for
+them), and soak runs. Port-forward has run against real kind clusters (the kind-compose-provider
+e2e); exec has only unit tests against a fake clientset.
+
+SDKs: Go (scenario and provider). The Node, Python and C# scenario SDKs still live in k5
+(`sdk/{node,python,csharp}`); they speak this same wire and port over with their package names
+changed.
+
+## Testing
+
+- Deterministic or it is not a test: wait for a state, never an interval.
+- A test is evidence only if it fails when the behavior is wrong. Break the line, watch it go red.
+- Locally run only the package you changed (`go test ./internal/host/`); CI runs the rest.
+
+## Documentation
+
+`README.md` is the user-facing overview; this file is the design record. There is no `docs/` yet.

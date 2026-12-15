@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make build)",
+      "Bash(make examples)",
+      "Bash(make proto)",
+      "Bash(go build:*)",
+      "Bash(go vet:*)",
+      "Bash(go test:*)"
+    ]
+  }
+}

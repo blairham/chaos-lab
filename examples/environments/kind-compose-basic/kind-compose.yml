@@ -1,0 +1,14 @@
+# Two targets for chaos-lab's kind-compose sample.
+#
+#   lab        a shared scratch cluster (kind-chaos-lab): fast to iterate on,
+#              and it outlives every run. Never kind-k8s.
+#   ephemeral  a cluster of the run's own (kind-compose-<project>): created by
+#              up, deleted by down -v, so a run starts from nothing and leaves
+#              nothing. What the end-to-end test uses.
+compose: compose.yaml
+default: lab
+targets:
+  lab:
+    kind: {name: chaos-lab, shared: true}
+  ephemeral:
+    kind: {}
