@@ -20,6 +20,7 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | `make build` | `build/chaos-lab` and `build/chaos-lab-exec-scenario` |
 | `make examples` | every example scenario into `bin/plugins/` (the default plugin dir) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
+| `make integration` | the kube Target's exec and WipePaths on a kind cluster it creates and deletes (`integration.yml` runs it) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
 | `make install` | `go install` both binaries |
 
@@ -70,7 +71,8 @@ chaos-lab history -coverage   # latest status per scenario and backend; exits 2 
 ## CI/CD
 
 - `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test on Ubuntu and macOS,
-  Fuzz); its checks report as `CI / <job>`. `pr-title.yml` requires a Conventional Commit title.
+  Fuzz); its checks report as `CI / <job>`. `integration.yml` runs `make integration` on every pull
+  request, push to `main` and weekly; it is not a required check. `pr-title.yml` requires a Conventional Commit title.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
   pull request tags and calls `release.yml`, which runs `go-release.yml`: `chaos-lab` and
   `chaos-lab-exec-scenario` archives, a signed `checksums.txt`, provenance, and the bottled Homebrew formula
@@ -186,7 +188,8 @@ Mesh's AllInjected: the load itself is not measured until PodMetric exists).
 
 **Not yet**: PodMetric, the Kafka and Redis primitives (the descriptor's `endpoints` are reserved for
 them), and soak runs. Port-forward has run against real kind clusters (the kind-compose-provider
-e2e); exec has only unit tests against a fake clientset.
+e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
+build tag `integration`, run by `make integration` and `integration.yml`).
 
 SDKs: Go (scenario and provider). The Node, Python and C# scenario SDKs still live in k5
 (`sdk/{node,python,csharp}`); they speak this same wire and port over with their package names

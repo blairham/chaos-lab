@@ -1,0 +1,59 @@
+name: Integration
+
+# The kube Target against a real API server: exec (stdout, stderr, exit status,
+# stdin) and WipePaths on a kind cluster this job creates and deletes
+# (`make integration`). The unit tests fake the clientset and cannot reach the
+# exec subresource.
+#
+# Its own workflow rather than a job in ci.yml: that file only calls the shared
+# go-ci.yml.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  schedule:
+    # Weekly: kind's node image and the runner move without a commit here.
+    - cron: '17 7 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KIND_VERSION: v0.33.0
+
+jobs:
+  integration:
+    name: Kube Target on kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # From source at a tag, so the Go checksum database vouches for it.
+      - name: Install kind
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          GOBIN="$bin" go install "sigs.k8s.io/kind@$KIND_VERSION"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      # Require every test's pass line, so a run that tested nothing fails.
+      - name: Run the integration tests
+        run: |
+          set -euo pipefail
+          make integration 2>&1 | tee "$RUNNER_TEMP/it.log"
+          grep -q '^--- PASS: TestIntegrationExec ' "$RUNNER_TEMP/it.log"
+          grep -q '^--- PASS: TestIntegrationWipePaths ' "$RUNNER_TEMP/it.log"
