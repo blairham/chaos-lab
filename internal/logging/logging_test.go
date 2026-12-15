@@ -42,7 +42,7 @@ func TestHandlerHidesDebugByDefaultAndShowsItOnRequest(t *testing.T) {
 	emit := func() string {
 		var buf bytes.Buffer
 		log := slog.New(Handler(&buf))
-		log.Debug("loaded scenario plugin", "binary", "magellan-scenario")
+		log.Debug("loaded scenario plugin", "binary", "example-scenario")
 		log.Info("waiting for scenario child to register…", "elapsed", "3s")
 		log.Warn("skipping plugin that failed to load", "plugin", "broken")
 		return buf.String()

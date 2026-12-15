@@ -124,7 +124,7 @@ Mapping the two known providers:
 | | k5 | kind-compose |
 | --- | --- | --- |
 | Provision | `up` of the stack files into a namespace named after `run_id` | `up -d` of the compose files as project `run_id` |
-| selector | `k5s.dev/project` + `k5s.dev/service` | `kind-compose/project` + `kind-compose/service` |
+| selector | `example.dev/project` + `example.dev/service` | `kind-compose/project` + `kind-compose/service` |
 | Scale | Deployment / StatefulSet | remote targets: StatefulSet for `restart: always`; on kind, bare pods, so no Scale |
 | Teardown | `down` by identity | `down -v` |
 
