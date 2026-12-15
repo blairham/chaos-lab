@@ -120,7 +120,7 @@ func (m *Manager) load(binName, path string) (*Loaded, error) {
 }
 
 // startTimeoutFor is how long the host waits for the plugin at path to
-// handshake. A binary with a "<binary>.json" sidecar is the exec-scenario
+// handshake. A binary with a "<binary>.json" sidecar is the chaos-lab-exec-scenario
 // bridge, which handshakes only once its child is ready and waits up to 120s
 // for that (a .NET cold start under load), so it gets the same
 // bridgeStartTimeout as a config-declared spec. Without it, go-plugin's 60s

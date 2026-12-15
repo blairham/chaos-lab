@@ -4,7 +4,7 @@
 // Package logging resolves the one knob chaos-lab has for how much it says.
 //
 // It exists because the level was hardcoded to INFO in two places — the host's plugin
-// logger and the exec-scenario bridge — which made a read-only command like `chaos-lab list`
+// logger and the chaos-lab-exec-scenario bridge — which made a read-only command like `chaos-lab list`
 // print five lines of plugin lifecycle before its two-line table, and gave no way to
 // turn detail UP when something was actually wrong. The second half cost more: the only
 // way to see more was to add prints and rebuild.
@@ -62,7 +62,7 @@ func ParseLevel(s string) (slog.Level, bool) {
 // repeated in ~20 structs, which the next command added would forget.
 //
 // "Applies" means it SETS EnvVar rather than stashing a level somewhere in this package.
-// That is the whole reason the flag can work at all: the exec-scenario bridge and the
+// That is the whole reason the flag can work at all: the chaos-lab-exec-scenario bridge and the
 // scenario child are separate processes that inherit the host's environment, and EnvVar
 // is already what they read. It also settles precedence without a second rule — the flag
 // overwrites the variable, so flag beats env beats default, with ParseLevel behind all
@@ -113,7 +113,7 @@ func FlagHelp() string {
 		"Global options:\n"+
 			"    %s=<level>  How much chaos-lab says: %s (default info).\n"+
 			"                         Also settable as $%s, which the\n"+
-			"                         exec-scenario bridge and the scenario child\n"+
+			"                         chaos-lab-exec-scenario bridge and the scenario child\n"+
 			"                         inherit.\n",
 		FlagName, levelNames, EnvVar,
 	)

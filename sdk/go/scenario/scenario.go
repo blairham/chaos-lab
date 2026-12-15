@@ -141,7 +141,7 @@ func (v Verdict) toProto() *chaos.Verdict {
 
 // Serve runs the given scenarios as a go-plugin plugin. Call it from main().
 //
-// Child mode: when CHAOSLAB_SCENARIO_SOCKET is set — the exec-scenario bridge
+// Child mode: when CHAOSLAB_SCENARIO_SOCKET is set — the chaos-lab-exec-scenario bridge
 // launched this process from a manifest's command — the
 // Scenario service is served as plain gRPC on that unix socket instead (the same
 // child contract the Node/Python/C# SDKs implement). This lets a repo declare a

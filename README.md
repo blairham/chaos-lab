@@ -40,7 +40,7 @@ func (hardKill) Run(ctx context.Context, t *scenario.Target) scenario.Verdict {
 func main() { scenario.Serve(hardKill{}) }
 ```
 
-Scenarios in other languages run through `exec-scenario`, which fronts any process that serves the
+Scenarios in other languages run through `chaos-lab-exec-scenario`, which fronts any process that serves the
 `Scenario` gRPC service on a unix socket.
 
 ## Providers
@@ -74,7 +74,7 @@ an `-environment` YAML file.
 ## Install
 
 ```sh
-brew install blairham/tap/chaos-lab   # chaos-lab and exec-scenario; a bottle, --build-from-source works too
+brew install blairham/tap/chaos-lab   # chaos-lab and chaos-lab-exec-scenario; a bottle, --build-from-source works too
 make install                          # or from a checkout, into $(go env GOPATH)/bin
 ```
 

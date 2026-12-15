@@ -14,7 +14,7 @@ all: build
 build:
 	@mkdir -p $(BUILD_DIR)
 	go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/chaos-lab
-	go build -o $(BUILD_DIR)/exec-scenario ./cmd/exec-scenario
+	go build -o $(BUILD_DIR)/chaos-lab-exec-scenario ./cmd/chaos-lab-exec-scenario
 
 # Every example scenario, as bin/plugins/<name>-scenario (the default plugin dir).
 examples:
@@ -25,8 +25,8 @@ examples:
 
 install:
 	GOBIN=$(INSTALL_DIR) go install $(LDFLAGS) ./cmd/chaos-lab
-	GOBIN=$(INSTALL_DIR) go install ./cmd/exec-scenario
-	@echo "installed $(INSTALL_DIR)/$(BINARY_NAME) and $(INSTALL_DIR)/exec-scenario"
+	GOBIN=$(INSTALL_DIR) go install ./cmd/chaos-lab-exec-scenario
+	@echo "installed $(INSTALL_DIR)/$(BINARY_NAME) and $(INSTALL_DIR)/chaos-lab-exec-scenario"
 
 test:
 	go test -race ./...
