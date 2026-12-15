@@ -184,6 +184,12 @@ func (c *RunCommand) record(res *host.RunResult, target string) {
 		Status:   chaos.StatusName(res.Status),
 		Summary:  runstore.CapSummary(res.Summary),
 		AtUnix:   time.Now().Unix(),
+
+		Provider:        res.Backend.Provider,
+		ProviderVersion: res.Backend.ProviderVersion,
+		TargetKind:      res.Backend.Target,
+		Environment:     res.Backend.Environment,
+		Missing:         res.Missing,
 	})
 	if err != nil {
 		c.UI.Warn("could not record the run: " + err.Error())

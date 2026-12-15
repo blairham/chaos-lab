@@ -21,14 +21,35 @@ import (
 // Record is one persisted run outcome.
 type Record struct {
 	Scenario string `json:"scenario"`
-	Target   string `json:"target"`
-	Status   string `json:"status"` // PASS / FAIL / SKIP
-	Summary  string `json:"summary"`
-	AtUnix   int64  `json:"at_unix"`
+	// Target is the provider's name, or attach:<context>.
+	Target string `json:"target"`
+	// The backend: what the scenario ran on. Records written before these
+	// fields existed have only Target.
+	Provider        string `json:"provider,omitempty"`
+	ProviderVersion string `json:"provider_version,omitempty"`
+	TargetKind      string `json:"target_kind,omitempty"` // the Target's name ("kube")
+	Environment     string `json:"environment,omitempty"` // the Target's label
+	// Missing are the required capabilities a SKIP lacked.
+	Missing []string `json:"missing,omitempty"`
+	Status  string   `json:"status"` // PASS / FAIL / SKIP
+	Summary string   `json:"summary"`
+	AtUnix  int64    `json:"at_unix"`
 }
 
 // At returns the record's time.
 func (r Record) At() time.Time { return time.Unix(r.AtUnix, 0) }
+
+// Backend is what the run ran on as one word: provider/target, the provider
+// alone when no Target was built, or Target for an older record.
+func (r Record) Backend() string {
+	switch {
+	case r.Provider == "":
+		return r.Target
+	case r.TargetKind == "":
+		return r.Provider
+	}
+	return r.Provider + "/" + r.TargetKind
+}
 
 // Store is an append-only JSONL history file.
 type Store struct {
