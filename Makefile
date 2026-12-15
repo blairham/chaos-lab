@@ -31,15 +31,29 @@ install:
 test:
 	go test -race ./...
 
-# The kube Target against a real cluster: a kind cluster of its own, created
-# and deleted here. CI runs it (integration.yml).
+# The kube Target against a real cluster: exec, WipePaths and the conformance
+# suite (internal/targettest), on a kind cluster of its own, created and deleted
+# here. IT_CHAOS_MESH=1 installs Chaos Mesh first (Helm; the version
+# kind-compose-provider pins), for the suite's Chaos Mesh mode. CI runs both
+# modes (integration.yml).
 IT_CLUSTER ?= chaos-lab-it
+IT_CHAOS_MESH ?= 0
+CHAOS_MESH_VERSION ?= 2.8.10
 integration:
 	@mkdir -p $(BUILD_DIR)
 	kind create cluster --name $(IT_CLUSTER) --kubeconfig $(BUILD_DIR)/it.kubeconfig --wait 2m
-	CHAOS_LAB_IT_KUBECONFIG=$(CURDIR)/$(BUILD_DIR)/it.kubeconfig CHAOS_LAB_IT_CONTEXT=kind-$(IT_CLUSTER) \
-		go test -tags integration -race -count=1 -run '^TestIntegration' -v ./internal/kubetarget/; \
-		s=$$?; kind delete cluster --name $(IT_CLUSTER) --kubeconfig $(BUILD_DIR)/it.kubeconfig; exit $$s
+	s=0; \
+	if [ "$(IT_CHAOS_MESH)" = 1 ]; then \
+		helm --kubeconfig $(BUILD_DIR)/it.kubeconfig install chaos-mesh chaos-mesh \
+			--repo https://charts.chaos-mesh.org --version $(CHAOS_MESH_VERSION) \
+			-n chaos-mesh --create-namespace --wait --timeout 5m \
+			--set chaosDaemon.runtime=containerd --set chaosDaemon.socketPath=/run/containerd/containerd.sock \
+			--set dashboard.create=false || s=$$?; \
+	fi; \
+	[ $$s -ne 0 ] || CHAOS_LAB_IT_CHAOS_MESH=$(IT_CHAOS_MESH) \
+		CHAOS_LAB_IT_KUBECONFIG=$(CURDIR)/$(BUILD_DIR)/it.kubeconfig CHAOS_LAB_IT_CONTEXT=kind-$(IT_CLUSTER) \
+		go test -tags integration -race -count=1 -run '^TestIntegration' -v ./internal/kubetarget/ || s=$$?; \
+	kind delete cluster --name $(IT_CLUSTER) --kubeconfig $(BUILD_DIR)/it.kubeconfig; exit $$s
 
 fmt:
 	go tool gofumpt -w . 2>/dev/null || gofmt -w .
