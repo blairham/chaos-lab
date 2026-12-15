@@ -30,7 +30,7 @@ body:
         - Kubernetes target (kill, logs, HTTP, exec, scale)
         - Chaos Mesh faults
         - the Go SDK (scenario or provider)
-        - exec-scenario (non-Go scenarios)
+        - chaos-lab-exec-scenario (non-Go scenarios)
         - Homebrew formula
     validations:
       required: true

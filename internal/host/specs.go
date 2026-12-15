@@ -22,7 +22,7 @@ import (
 // host kills the bridge mid-cold-start and the plugin looks like it "failed to load".
 const bridgeStartTimeout = 150 * time.Second
 
-// Spec is a config-declared scenario plugin, launched via the exec-scenario
+// Spec is a config-declared scenario plugin, launched via the chaos-lab-exec-scenario
 // bridge (so any language works without a pre-placed binary + sidecar manifest).
 type Spec struct {
 	Env     map[string]string
@@ -108,22 +108,22 @@ func (m *Manager) loadSpec(bridge string, s Spec) (*Loaded, error) {
 	return &Loaded{BinName: s.Name, Path: bridge, Client: sc, client: client}, nil
 }
 
-// bridgePath locates the exec-scenario bridge binary: $CHAOSLAB_BRIDGE, then next
+// bridgePath locates the chaos-lab-exec-scenario bridge binary: $CHAOSLAB_BRIDGE, then next
 // to the chaos-lab binary, then $PATH.
 func bridgePath() (string, error) {
 	if p := os.Getenv("CHAOSLAB_BRIDGE"); p != "" {
 		return p, nil
 	}
 	if exe, err := os.Executable(); err == nil {
-		cand := filepath.Join(filepath.Dir(exe), "exec-scenario")
+		cand := filepath.Join(filepath.Dir(exe), "chaos-lab-exec-scenario")
 		if st, statErr := os.Stat(cand); statErr == nil && !st.IsDir() {
 			return cand, nil
 		}
 	}
-	if p, err := exec.LookPath("exec-scenario"); err == nil {
+	if p, err := exec.LookPath("chaos-lab-exec-scenario"); err == nil {
 		return p, nil
 	}
 	return "", fmt.Errorf(
-		"exec-scenario bridge not found (build it with `make bridge`, set CHAOSLAB_BRIDGE, or place it next to k5)",
+		"chaos-lab-exec-scenario bridge not found (build it with `make build`, set CHAOSLAB_BRIDGE, or place it next to chaos-lab)",
 	)
 }

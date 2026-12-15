@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blair Hamilton
 // SPDX-License-Identifier: Apache-2.0
 
-// Command exec-scenario is a generic go-plugin bridge that lets a NON-Go process
+// Command chaos-lab-exec-scenario is a generic go-plugin bridge that lets a NON-Go process
 // (C#, Node, Python) act as a chaos-lab scenario plugin.
 //
 // The host discovers and drives this binary over hashicorp/go-plugin exactly like

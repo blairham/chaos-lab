@@ -17,7 +17,7 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 
 | | |
 | --- | --- |
-| `make build` | `build/chaos-lab` and `build/exec-scenario` |
+| `make build` | `build/chaos-lab` and `build/chaos-lab-exec-scenario` |
 | `make examples` | every example scenario into `bin/plugins/` (the default plugin dir) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
@@ -35,7 +35,7 @@ chaos-lab history
 ## Project Structure
 
 - `cmd/chaos-lab/` — `main`, one line.
-- `cmd/exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, C#) as a go-plugin
+- `cmd/chaos-lab-exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, C#) as a go-plugin
   plugin; the child speaks plain gRPC on a unix socket.
 - `command/` — the CLI: one type and file per command (`list`, `run`, `providers`, `history`,
   `version`), `hashicorp/cli` + `jessevdk/go-flags`. Single-dash long options are rewritten to
@@ -70,7 +70,7 @@ chaos-lab history
   Fuzz); its checks report as `CI / <job>`. `pr-title.yml` requires a Conventional Commit title.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
   pull request tags and calls `release.yml`, which runs `go-release.yml`: `chaos-lab` and
-  `exec-scenario` archives, a signed `checksums.txt`, provenance, and the bottled Homebrew formula
+  `chaos-lab-exec-scenario` archives, a signed `checksums.txt`, provenance, and the bottled Homebrew formula
   in `blairham/homebrew-tap` (`homebrew_bottles:`, from the `blairham/goreleaser` fork). No image.
 
 ## Architecture
