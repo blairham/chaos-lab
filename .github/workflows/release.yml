@@ -66,6 +66,7 @@ jobs:
     needs: version
     permissions:
       contents: write # the GitHub release and its assets
+      packages: write # the homebrew bottles on ghcr.io
       id-token: write # keyless cosign and provenance signing
       attestations: write # store the provenance in the repository's attestations
     uses: blairham/.github/.github/workflows/go-release.yml@c967c74c992b06535864324f11ac4ac1e4fc09c1 # v0.0.5
