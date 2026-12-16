@@ -7,3 +7,4 @@ coverage.html
 build/
 bin/
 bin/
+obj/

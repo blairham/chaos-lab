@@ -1,0 +1,402 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json;
+
+using Google.Protobuf;
+
+namespace ChaosLab.Sdk;
+
+/// <summary>The outcome of <see cref="Target.ExecAsync"/>: a non-zero exit is a result, not an error.</summary>
+public sealed record ExecResult(int ExitCode, byte[] Stdout, byte[] Stderr);
+
+/// <summary>An HTTP response from a component.</summary>
+public sealed record HttpResponse(int Code, IReadOnlyDictionary<string, string> Headers, byte[] Body);
+
+/// <summary>
+/// One instance of a component: enough to tell a container that restarted in place (same
+/// UID, more restarts) from a pod its controller replaced (new UID).
+/// </summary>
+public sealed record PodStatus(string Name, string Uid, int Restarts, bool Ready);
+
+/// <summary>A live (or, on a dry run, rendered) Chaos Mesh experiment.</summary>
+public sealed class ChaosHandle
+{
+    private readonly Chaoslab.Target.TargetClient _client;
+    private readonly Chaoslab.ChaosMeshHandle _handle;
+    private readonly CancellationToken _ct;
+
+    internal ChaosHandle(Chaoslab.Target.TargetClient client, Chaoslab.ChaosMeshHandle handle, CancellationToken ct)
+    {
+        _client = client;
+        _handle = handle;
+        _ct = ct;
+    }
+
+    /// <summary>The experiment's name.</summary>
+    public string Name => _handle.Name;
+
+    /// <summary>The experiment as YAML, on a dry run only.</summary>
+    public string RenderedYaml => _handle.RenderedYaml;
+
+    /// <summary>Waits until Chaos Mesh reports the fault injected; false on its timeout.</summary>
+    public async Task<bool> WaitInjectedAsync() =>
+        (await _client.WaitChaosInjectedAsync(_handle, cancellationToken: _ct)).Value;
+
+    /// <summary>Removes the experiment, which recovers the fault. Returns once it is gone.</summary>
+    public async Task RevertAsync() => await _client.RevertChaosMeshAsync(_handle, cancellationToken: CancellationToken.None);
+}
+
+/// <summary>
+/// The environment a scenario drives. Every method forwards one generic primitive to the
+/// host's Target service; a scenario composes them into its own assertions.
+/// </summary>
+public sealed class Target
+{
+    private readonly Chaoslab.Target.TargetClient _client;
+    private readonly Func<string, Task> _emit;
+    private readonly List<string> _steps = new();
+    private readonly IReadOnlyDictionary<string, string> _params;
+
+    internal Target(
+        Chaoslab.Target.TargetClient client,
+        Func<string, Task> emit,
+        IReadOnlyDictionary<string, string>? parameters = null,
+        CancellationToken runCancelled = default)
+    {
+        _client = client;
+        _emit = emit;
+        _params = parameters ?? new Dictionary<string, string>();
+        Cancelled = runCancelled;
+    }
+
+    /// <summary>
+    /// Fires when the host cancels the run. Every primitive and wait honors it, so a cancelled
+    /// run stops instead of polling an environment that is being torn down.
+    /// </summary>
+    public CancellationToken Cancelled { get; }
+
+    // ── run parameters (chaos-lab run --set k=v) ──
+
+    /// <summary>The value of a run parameter, or "" if unset.</summary>
+    public string Param(string name) => _params.TryGetValue(name, out var v) ? v : "";
+
+    /// <summary>The run parameter, or <paramref name="fallback"/> if unset or empty.</summary>
+    public string ParamOr(string name, string fallback) =>
+        _params.TryGetValue(name, out var v) && !string.IsNullOrEmpty(v) ? v : fallback;
+
+    /// <summary>All run parameters.</summary>
+    public IReadOnlyDictionary<string, string> Params => _params;
+
+    // ── progress and verdicts ──
+
+    /// <summary>Reports a step of the run as it happens.</summary>
+    public async Task StepAsync(string message)
+    {
+        _steps.Add(message);
+        await _emit(message);
+    }
+
+    /// <summary>A passing verdict, with the steps so far.</summary>
+    public Verdict Pass(string summary) => new(VerdictStatus.Pass, summary, _steps.ToList());
+
+    /// <summary>A failing verdict, with the steps so far.</summary>
+    public Verdict Fail(string summary) => new(VerdictStatus.Fail, summary, _steps.ToList());
+
+    /// <summary>A skipped verdict, with the steps so far.</summary>
+    public Verdict Skip(string summary) => new(VerdictStatus.Skip, summary, _steps.ToList());
+
+    // ── observe ──
+
+    /// <summary>The status code of the component's readiness path.</summary>
+    public async Task<int> HttpReadyAsync(string component) =>
+        (await _client.HttpReadyAsync(new Chaoslab.Component { Component_ = component }, cancellationToken: Cancelled)).Code;
+
+    /// <summary>A request to the component (any instance); a status code is a result, not an error.</summary>
+    public Task<HttpResponse> HttpRequestAsync(
+        string component, string method, string path,
+        IReadOnlyDictionary<string, string>? headers = null, byte[]? body = null) =>
+        HttpRequestToAsync(component, "", method, path, headers, body);
+
+    /// <summary>A request to one instance of the component (a name from <see cref="PodsAsync"/>).</summary>
+    public async Task<HttpResponse> HttpRequestToAsync(
+        string component, string pod, string method, string path,
+        IReadOnlyDictionary<string, string>? headers = null, byte[]? body = null)
+    {
+        var req = new Chaoslab.HttpReq { Component = component, Pod = pod, Method = method, Path = path };
+        foreach (var (k, v) in headers ?? new Dictionary<string, string>())
+        {
+            req.Headers[k] = v;
+        }
+        if (body is not null)
+        {
+            req.Body = ByteString.CopyFrom(body);
+        }
+        var r = await _client.HttpRequestAsync(req, cancellationToken: Cancelled);
+        return new HttpResponse(r.Code, r.Headers.ToDictionary(h => h.Key, h => h.Value), r.Body.ToByteArray());
+    }
+
+    /// <summary>The component's log lines since a moment.</summary>
+    public async Task<IReadOnlyList<string>> LogLinesSinceAsync(string component, DateTimeOffset since) =>
+        await PodLogLinesSinceAsync(component, "", since);
+
+    /// <summary>One instance's log lines since a moment.</summary>
+    public async Task<IReadOnlyList<string>> PodLogLinesSinceAsync(string component, string pod, DateTimeOffset since) =>
+        (await _client.LogLinesSinceAsync(
+            new Chaoslab.LogReq { Component = component, Pod = pod, SinceUnixNanos = UnixNanos(since) },
+            cancellationToken: Cancelled)).Lines.ToList();
+
+    /// <summary>The names of the component's pods.</summary>
+    public async Task<IReadOnlyList<string>> PodsAsync(string component) =>
+        (await _client.ListPodsAsync(new Chaoslab.Component { Component_ = component }, cancellationToken: Cancelled)).Pods.ToList();
+
+    /// <summary>The component's pods with their UIDs and restart counts.</summary>
+    public async Task<IReadOnlyList<PodStatus>> PodStatusesAsync(string component)
+    {
+        var r = await _client.ListPodsAsync(new Chaoslab.Component { Component_ = component }, cancellationToken: Cancelled);
+        if (r.Statuses.Count != r.Pods.Count)
+        {
+            throw new InvalidOperationException($"the Target reports no pod statuses for {component} (an older Target?)");
+        }
+        return r.Statuses.Select(s => new PodStatus(s.Name, s.Uid, s.Restarts, s.Ready)).ToList();
+    }
+
+    // ── exec ──
+
+    /// <summary>
+    /// Runs <paramref name="argv"/> inside a component. A non-zero exit is a result; only a
+    /// transport or setup failure throws. Needs <see cref="Capability.Exec"/>.
+    /// </summary>
+    public async Task<ExecResult> ExecAsync(string component, IEnumerable<string> argv, byte[]? stdin = null)
+    {
+        var req = new Chaoslab.ExecReq { Component = component };
+        req.Argv.AddRange(argv);
+        if (stdin is not null)
+        {
+            req.Stdin = ByteString.CopyFrom(stdin);
+        }
+        var r = await _client.ExecAsync(req, cancellationToken: Cancelled);
+        return new ExecResult(r.ExitCode, r.Stdout.ToByteArray(), r.Stderr.ToByteArray());
+    }
+
+    // ── infra faults ──
+
+    /// <summary>SIGKILLs every instance of the component.</summary>
+    public async Task HardKillAsync(string component) =>
+        await _client.HardKillAsync(new Chaoslab.Component { Component_ = component }, cancellationToken: Cancelled);
+
+    /// <summary>Stops the component with its grace period.</summary>
+    public async Task GracefulStopAsync(string component) =>
+        await _client.GracefulStopAsync(new Chaoslab.Component { Component_ = component }, cancellationToken: Cancelled);
+
+    /// <summary>Deletes one instance; <paramref name="graceful"/> false is a SIGKILL.</summary>
+    public async Task DeletePodAsync(string component, string pod, bool graceful) =>
+        await _client.DeletePodAsync(
+            new Chaoslab.DeletePodReq { Component = component, Pod = pod, Graceful = graceful },
+            cancellationToken: Cancelled);
+
+    /// <summary>Scales the component's controller.</summary>
+    public async Task ScaleAsync(string component, int replicas)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(replicas);
+        await _client.ScaleAsync(new Chaoslab.ScaleReq { Component = component, Replicas = replicas }, cancellationToken: Cancelled);
+    }
+
+    /// <summary>Deletes the given paths' contents inside a component: the "lose this state" primitive.</summary>
+    public async Task WipePathsAsync(string component, IEnumerable<string> paths)
+    {
+        var req = new Chaoslab.WipeReq { Component = component };
+        req.Paths.AddRange(paths);
+        await _client.WipePathsAsync(req, cancellationToken: Cancelled);
+    }
+
+    // ── state seeding ──
+
+    /// <summary>The keys matching a glob on the environment's Redis.</summary>
+    public async Task<IReadOnlyList<string>> RedisScanAsync(string pattern) =>
+        (await _client.RedisScanAsync(new Chaoslab.RedisPattern { Pattern = pattern }, cancellationToken: Cancelled)).Keys.ToList();
+
+    /// <summary>Sets a string key on the environment's Redis.</summary>
+    public async Task RedisSetAsync(string key, string value) =>
+        await _client.RedisSetAsync(new Chaoslab.RedisKV { Key = key, Value = value }, cancellationToken: Cancelled);
+
+    /// <summary>Adds a member to a set on the environment's Redis.</summary>
+    public async Task RedisSAddAsync(string set, string member) =>
+        await _client.RedisSAddAsync(new Chaoslab.RedisKV { Key = set, Value = member }, cancellationToken: Cancelled);
+
+    /// <summary>Produces one record to a topic on the environment's Kafka.</summary>
+    public async Task ProduceKafkaAsync(string topic, string key, byte[] value, IReadOnlyDictionary<string, string>? headers = null)
+    {
+        var req = new Chaoslab.KafkaProduceReq { Topic = topic, Key = key, Value = ByteString.CopyFrom(value) };
+        foreach (var (k, v) in headers ?? new Dictionary<string, string>())
+        {
+            req.Headers[k] = v;
+        }
+        await _client.ProduceKafkaAsync(req, cancellationToken: Cancelled);
+    }
+
+    /// <summary>Creates topics on the environment's Kafka.</summary>
+    public async Task CreateTopicsAsync(int partitions, int replicationFactor, params string[] topics)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(partitions, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(replicationFactor, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(replicationFactor, short.MaxValue);
+        var req = new Chaoslab.CreateTopicsReq { Partitions = partitions, ReplicationFactor = replicationFactor };
+        req.Topics.AddRange(topics);
+        await _client.CreateTopicsAsync(req, cancellationToken: Cancelled);
+    }
+
+    /// <summary>Deletes topics on the environment's Kafka.</summary>
+    public async Task DeleteTopicsAsync(params string[] topics)
+    {
+        var req = new Chaoslab.DeleteTopicsReq();
+        req.Topics.AddRange(topics);
+        await _client.DeleteTopicsAsync(req, cancellationToken: Cancelled);
+    }
+
+    /// <summary>Routes a named operation to a loaded extension; the payload is opaque end to end.</summary>
+    public async Task<byte[]> ExtAsync(string op, byte[] payload)
+    {
+        var r = await _client.ExtAsync(new Chaoslab.ExtReq { Op = op, Payload = ByteString.CopyFrom(payload) }, cancellationToken: Cancelled);
+        return r.Payload.ToByteArray();
+    }
+
+    // ── composed waits ──
+
+    /// <summary>Polls the component's readiness until it answers <paramref name="code"/>, or the timeout.</summary>
+    public async Task<bool> WaitForReadyAsync(string component, int code, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await HttpReadyAsync(component) == code)
+            {
+                return true;
+            }
+            await Task.Delay(TimeSpan.FromSeconds(2), Cancelled);
+        }
+        return false;
+    }
+
+    /// <summary>Polls the component's logs, from now on, until a line contains <paramref name="needle"/>.</summary>
+    public async Task<(bool Found, IReadOnlyList<string> Lines)> WaitForLogAsync(string component, string needle, TimeSpan timeout)
+    {
+        var since = DateTimeOffset.UtcNow;
+        var deadline = DateTime.UtcNow + timeout;
+        IReadOnlyList<string> lines = Array.Empty<string>();
+        while (DateTime.UtcNow < deadline)
+        {
+            lines = await LogLinesSinceAsync(component, since);
+            if (lines.Any(l => l.Contains(needle, StringComparison.OrdinalIgnoreCase)))
+            {
+                return (true, lines);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(3), Cancelled);
+        }
+        return (false, lines);
+    }
+
+    // ── Chaos Mesh ──
+
+    /// <summary>
+    /// Applies any Chaos Mesh experiment with its own selector. Prefer
+    /// <see cref="InjectChaosMeshOnAsync"/> or the typed helpers, which select a component's
+    /// pods from the environment.
+    /// </summary>
+    public Task<ChaosHandle> InjectChaosMeshAsync(string kind, string specJson, string duration = "") =>
+        InjectAsync(new Chaoslab.ChaosMeshReq { Kind = kind, SpecJson = specJson, Duration = duration });
+
+    /// <summary>
+    /// Applies a Chaos Mesh experiment to a component's pods: the Target writes the selector
+    /// from the environment, so it selects the same pods as every other primitive.
+    /// </summary>
+    public Task<ChaosHandle> InjectChaosMeshOnAsync(string component, string kind, IDictionary<string, object?> spec, string duration = "") =>
+        InjectAsync(new Chaoslab.ChaosMeshReq { Kind = kind, SpecJson = Spec(spec), Duration = duration, Component = component });
+
+    /// <summary>Kills one of the component's pods.</summary>
+    public Task<ChaosHandle> PodKillAsync(string component) =>
+        InjectChaosMeshOnAsync(component, "PodChaos", new Dictionary<string, object?> { ["action"] = "pod-kill", ["mode"] = "one" });
+
+    /// <summary>Makes the component's pods unavailable for a while.</summary>
+    public Task<ChaosHandle> PodFailureAsync(string component, string duration) =>
+        InjectChaosMeshOnAsync(component, "PodChaos", new Dictionary<string, object?> { ["action"] = "pod-failure", ["mode"] = "all" }, duration);
+
+    /// <summary>Cuts the component off from everything in <paramref name="direction"/> (to, from, both).</summary>
+    public Task<ChaosHandle> NetworkPartitionAsync(string component, string direction = "both", string duration = "") =>
+        InjectChaosMeshOnAsync(component, "NetworkChaos", new Dictionary<string, object?>
+        {
+            ["action"] = "partition", ["mode"] = "all", ["direction"] = direction,
+        }, duration);
+
+    /// <summary>Cuts the component off from one other component only.</summary>
+    public Task<ChaosHandle> NetworkPartitionFromAsync(string component, string other, string direction = "both", string duration = "") =>
+        InjectAsync(new Chaoslab.ChaosMeshReq
+        {
+            Kind = "NetworkChaos",
+            SpecJson = Spec(new Dictionary<string, object?> { ["action"] = "partition", ["mode"] = "all", ["direction"] = direction }),
+            Duration = duration,
+            Component = component,
+            TargetComponent = other,
+        });
+
+    /// <summary>Adds latency to the component's outgoing traffic.</summary>
+    public Task<ChaosHandle> NetworkDelayAsync(string component, string latency, string duration = "") =>
+        InjectChaosMeshOnAsync(component, "NetworkChaos", new Dictionary<string, object?>
+        {
+            ["action"] = "delay", ["mode"] = "all", ["delay"] = new Dictionary<string, object?> { ["latency"] = latency },
+        }, duration);
+
+    /// <summary>Drops a percentage of the component's packets.</summary>
+    public Task<ChaosHandle> NetworkLossAsync(string component, string lossPercent, string duration = "") =>
+        InjectChaosMeshOnAsync(component, "NetworkChaos", new Dictionary<string, object?>
+        {
+            ["action"] = "loss", ["mode"] = "all", ["loss"] = new Dictionary<string, object?> { ["loss"] = lossPercent },
+        }, duration);
+
+    /// <summary>Burns CPU in the component's pods.</summary>
+    public Task<ChaosHandle> StressCpuAsync(string component, int workers, int load, string duration = "") =>
+        InjectChaosMeshOnAsync(component, "StressChaos", new Dictionary<string, object?>
+        {
+            ["mode"] = "all",
+            ["stressors"] = new Dictionary<string, object?> { ["cpu"] = new Dictionary<string, object?> { ["workers"] = workers, ["load"] = load } },
+        }, duration);
+
+    /// <summary>Allocates memory in the component's pods.</summary>
+    public Task<ChaosHandle> StressMemoryAsync(string component, int workers, string size, string duration = "") =>
+        InjectChaosMeshOnAsync(component, "StressChaos", new Dictionary<string, object?>
+        {
+            ["mode"] = "all",
+            ["stressors"] = new Dictionary<string, object?> { ["memory"] = new Dictionary<string, object?> { ["workers"] = workers, ["size"] = size } },
+        }, duration);
+
+    /// <summary>
+    /// Makes file operations under <paramref name="path"/> on a component's volume fail with
+    /// <paramref name="errno"/> (5 is EIO) for <paramref name="percent"/> of calls.
+    /// </summary>
+    public Task<ChaosHandle> IoFaultAsync(string component, string volumePath, string path, int errno, int percent, string duration = "")
+    {
+        var spec = new Dictionary<string, object?>
+        {
+            ["action"] = "fault", ["mode"] = "all", ["volumePath"] = volumePath, ["errno"] = errno, ["percent"] = percent,
+        };
+        if (!string.IsNullOrEmpty(path))
+        {
+            spec["path"] = path;
+        }
+        return InjectChaosMeshOnAsync(component, "IOChaos", spec, duration);
+    }
+
+    private async Task<ChaosHandle> InjectAsync(Chaoslab.ChaosMeshReq req)
+    {
+        var handle = await _client.InjectChaosMeshAsync(req, cancellationToken: Cancelled);
+        if (!string.IsNullOrEmpty(handle.RenderedYaml))
+        {
+            await StepAsync($"[dry-run] would apply {req.Kind}:\n{handle.RenderedYaml}");
+        }
+        return new ChaosHandle(_client, handle, Cancelled);
+    }
+
+    internal static string Spec(IDictionary<string, object?> spec) => JsonSerializer.Serialize(spec);
+
+    internal static long UnixNanos(DateTimeOffset t) => (t.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100;
+}

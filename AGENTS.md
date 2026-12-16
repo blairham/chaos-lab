@@ -18,7 +18,9 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | | |
 | --- | --- |
 | `make build` | `build/chaos-lab` and `build/chaos-lab-exec-scenario` |
-| `make examples` | every example scenario into `bin/plugins/` (the default plugin dir) |
+| `make examples` | every Go example scenario into `bin/plugins/` (the default plugin dir) |
+| `make examples-csharp` | the C# example scenarios into `bin/plugins/`, each behind the bridge with its manifest (dotnet) |
+| `make test-csharp` | the C# SDK's tests (dotnet; `csharp.yml` runs them) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
 | `make integration` | the kube Target's exec, WipePaths and conformance suite on a kind cluster it creates and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first (`integration.yml` runs both) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
@@ -62,7 +64,9 @@ chaos-lab history -coverage   # latest status per scenario and backend; exits 2 
   version, the Target's name and environment label, as far as the run got) and, for a SKIP, the missing
   capabilities. Older records have only `target`; new fields are `omitempty` and never renamed.
 - `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
-- `examples/scenarios/go/` — example scenarios.
+- `sdk/csharp/ChaosLab.Sdk/` — C# SDK for scenario authors (`IScenario`, `Target`,
+  `BridgeHost`), served to the bridge over its unix socket; `ChaosLab.Sdk.Tests/` beside it.
+- `examples/scenarios/go/`, `examples/scenarios/csharp/` — example scenarios.
 
 ## Code Conventions
 
@@ -78,7 +82,8 @@ chaos-lab history -coverage   # latest status per scenario and backend; exits 2 
 ## CI/CD
 
 - `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test on Ubuntu and macOS,
-  Fuzz); its checks report as `CI / <job>`. `integration.yml` runs `make integration` on every pull
+  Fuzz); its checks report as `CI / <job>`. `csharp.yml` builds and tests the C# SDK and examples
+  when they, `chaos.proto` or `caps.go` change; it is not a required check. `integration.yml` runs `make integration` on every pull
   request, push to `main` and weekly; it is not a required check. `pr-title.yml` requires a Conventional Commit title.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
   pull request tags and calls `release.yml`, which runs `go-release.yml`: `chaos-lab` and
@@ -200,9 +205,10 @@ them), and soak runs. Port-forward has run against real kind clusters (the kind-
 e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
 build tag `integration`, run by `make integration` and `integration.yml`).
 
-SDKs: Go (scenario and provider). The Node, Python and C# scenario SDKs still live in k5
-(`sdk/{node,python,csharp}`); they speak this same wire and port over with their package names
-changed.
+SDKs: Go (scenario and provider) and C# (scenario, `sdk/csharp/ChaosLab.Sdk`). The C# SDK's
+helpers mirror the Go SDK's, including the component-scoped Chaos Mesh faults, and its tests read
+`caps.go`, so its capability constants cannot drift. The Node and Python scenario SDKs are not
+ported yet; they speak this same wire.
 
 ## Testing
 

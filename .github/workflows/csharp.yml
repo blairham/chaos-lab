@@ -1,0 +1,49 @@
+name: C# SDK
+
+# Builds and tests sdk/csharp (ChaosLab.Sdk) and builds the C# example scenarios, so the
+# SDK cannot drift from chaos.proto or caps.go unnoticed: its tests read caps.go. Its own
+# workflow rather than a job in ci.yml, which only calls the shared go-ci.yml. Not a
+# required check.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - sdk/csharp/**
+      - examples/scenarios/csharp/**
+      - pkg/chaos/chaos.proto
+      - pkg/chaos/caps.go
+      - .tool-versions
+      - .github/workflows/csharp.yml
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csharp-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the dotnet version
+        id: dotnet
+        run: echo "version=$(awk '$1 == "dotnet" {print $2}' .tool-versions)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ steps.dotnet.outputs.version }}
+      - name: Test the SDK
+        run: dotnet test sdk/csharp/ChaosLab.Sdk.Tests
+      - name: Build the example scenarios
+        run: |
+          for d in examples/scenarios/csharp/*/; do
+            dotnet build -c Release "$d"
+          done
