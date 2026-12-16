@@ -232,6 +232,7 @@ const (
 	Target_LogLinesSince_FullMethodName     = "/chaoslab.Target/LogLinesSince"
 	Target_WaitForCrashLoop_FullMethodName  = "/chaoslab.Target/WaitForCrashLoop"
 	Target_PodMetric_FullMethodName         = "/chaoslab.Target/PodMetric"
+	Target_ContainerUsage_FullMethodName    = "/chaoslab.Target/ContainerUsage"
 	Target_PodReady_FullMethodName          = "/chaoslab.Target/PodReady"
 	Target_ListPods_FullMethodName          = "/chaoslab.Target/ListPods"
 	Target_HardKill_FullMethodName          = "/chaoslab.Target/HardKill"
@@ -275,6 +276,13 @@ type TargetClient interface {
 	// error — a counter not yet incremented for that label set is a legitimate
 	// assertion, and distinct from an unreachable component.
 	PodMetric(ctx context.Context, in *PodMetricReq, opts ...grpc.CallOption) (*PodMetricReply, error)
+	// ContainerUsage reports each container's resource usage as the platform
+	// measures it (on kube, the kubelet's /metrics/resource), so it includes
+	// anything running in the container's cgroup: a fault's stressor as much as
+	// the app. Values are cumulative and stamped with the time they were
+	// sampled; a rate is two readings apart. pod set narrows it to that instance.
+	// Advertised as the "container-usage" capability.
+	ContainerUsage(ctx context.Context, in *ContainerUsageReq, opts ...grpc.CallOption) (*ContainerUsageReply, error)
 	// PodReady reports ONE instance's orchestrator-level readiness — the platform's
 	// own verdict (k8s pod Ready condition), NOT the app's self-report. HttpReady hits
 	// the app's readiness endpoint directly; PodReady asks whether the platform ACTED on
@@ -411,6 +419,16 @@ func (c *targetClient) PodMetric(ctx context.Context, in *PodMetricReq, opts ...
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(PodMetricReply)
 	err := c.cc.Invoke(ctx, Target_PodMetric_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *targetClient) ContainerUsage(ctx context.Context, in *ContainerUsageReq, opts ...grpc.CallOption) (*ContainerUsageReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ContainerUsageReply)
+	err := c.cc.Invoke(ctx, Target_ContainerUsage_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -638,6 +656,13 @@ type TargetServer interface {
 	// error — a counter not yet incremented for that label set is a legitimate
 	// assertion, and distinct from an unreachable component.
 	PodMetric(context.Context, *PodMetricReq) (*PodMetricReply, error)
+	// ContainerUsage reports each container's resource usage as the platform
+	// measures it (on kube, the kubelet's /metrics/resource), so it includes
+	// anything running in the container's cgroup: a fault's stressor as much as
+	// the app. Values are cumulative and stamped with the time they were
+	// sampled; a rate is two readings apart. pod set narrows it to that instance.
+	// Advertised as the "container-usage" capability.
+	ContainerUsage(context.Context, *ContainerUsageReq) (*ContainerUsageReply, error)
 	// PodReady reports ONE instance's orchestrator-level readiness — the platform's
 	// own verdict (k8s pod Ready condition), NOT the app's self-report. HttpReady hits
 	// the app's readiness endpoint directly; PodReady asks whether the platform ACTED on
@@ -737,6 +762,9 @@ func (UnimplementedTargetServer) WaitForCrashLoop(context.Context, *CrashReq) (*
 }
 func (UnimplementedTargetServer) PodMetric(context.Context, *PodMetricReq) (*PodMetricReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method PodMetric not implemented")
+}
+func (UnimplementedTargetServer) ContainerUsage(context.Context, *ContainerUsageReq) (*ContainerUsageReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method ContainerUsage not implemented")
 }
 func (UnimplementedTargetServer) PodReady(context.Context, *PodRef) (*BoolReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method PodReady not implemented")
@@ -923,6 +951,24 @@ func _Target_PodMetric_Handler(srv interface{}, ctx context.Context, dec func(in
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(TargetServer).PodMetric(ctx, req.(*PodMetricReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Target_ContainerUsage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ContainerUsageReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TargetServer).ContainerUsage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Target_ContainerUsage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TargetServer).ContainerUsage(ctx, req.(*ContainerUsageReq))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1317,6 +1363,10 @@ var Target_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PodMetric",
 			Handler:    _Target_PodMetric_Handler,
+		},
+		{
+			MethodName: "ContainerUsage",
+			Handler:    _Target_ContainerUsage_Handler,
 		},
 		{
 			MethodName: "PodReady",

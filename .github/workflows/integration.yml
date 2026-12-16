@@ -64,3 +64,4 @@ jobs:
           grep -q '^--- PASS: TestIntegrationWipePaths ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationConformance ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationPodMetric ' "$RUNNER_TEMP/it.log"
+          grep -q '^--- PASS: TestIntegrationContainerUsage ' "$RUNNER_TEMP/it.log"
