@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ChaosLab.Sdk</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- The generated stubs carry no XML docs. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- NuGet metadata, for a local `dotnet pack`. Nothing publishes it yet. -->
+  <PropertyGroup>
+    <PackageId>ChaosLab.Sdk</PackageId>
+    <Description>C# SDK for chaos-lab scenarios: the Scenario and Target gRPC contract and the unix-socket serving core the chaos-lab-exec-scenario bridge talks to.</Description>
+    <Authors>Blair Hamilton</Authors>
+    <PackageProjectUrl>https://github.com/blairham/chaos-lab</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/blairham/chaos-lab</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
+    <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="ChaosLab.Sdk.Tests" />
+  </ItemGroup>
+
+  <!-- Kestrel serves the Scenario service on the bridge's unix socket. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
+  </ItemGroup>
+
+  <!-- The one contract, compiled into client and server stubs. -->
+  <ItemGroup>
+    <Protobuf Include="..\..\..\pkg\chaos\chaos.proto" GrpcServices="Both" ProtoRoot="..\..\..\pkg\chaos" />
+  </ItemGroup>
+
+</Project>
