@@ -67,6 +67,12 @@ func Run(t *testing.T, f Fixture) {
 		}
 		f.exec(t)
 	})
+	t.Run("ContainerUsage", func(t *testing.T) {
+		if !has(chaos.CapContainerUsage) {
+			t.Skip("container-usage is not advertised")
+		}
+		f.containerUsage(t)
+	})
 	t.Run("DeletePod", func(t *testing.T) { f.deletePod(t) })
 	t.Run("HardKill/Controlled", func(t *testing.T) { f.hardKillControlled(t, has(chaos.CapChaosMesh)) })
 	t.Run("HardKill/Bare", func(t *testing.T) {
@@ -189,6 +195,52 @@ func (f Fixture) exec(t *testing.T) {
 	if r.GetExitCode() != 4 || string(r.GetStdout()) != "in" || string(r.GetStderr()) != "err\n" {
 		t.Errorf("Exec: exit %d, stdout %q, stderr %q; want 4, \"in\", \"err\\n\"",
 			r.GetExitCode(), r.GetStdout(), r.GetStderr())
+	}
+}
+
+// ContainerUsage reports the controlled pod's container with memory in use and
+// CPU seconds that only grow as the platform samples them again.
+func (f Fixture) containerUsage(t *testing.T) {
+	t.Helper()
+	ps := f.nReady(t, f.Controlled, 1)
+	name, _ := only(t, ps)
+	first := f.usage(t, name)
+	if first.GetMemoryBytes() <= 0 || first.GetCpuSeconds() < 0 {
+		t.Fatalf("ContainerUsage: %v; want memory in use", first)
+	}
+	deadline := time.Now().Add(f.Timeout)
+	for {
+		next := f.usage(t, name)
+		if next.GetSampledAtMs() > first.GetSampledAtMs() {
+			if next.GetCpuSeconds() < first.GetCpuSeconds() {
+				t.Errorf("CPU seconds went from %v to %v with no restart", first.GetCpuSeconds(), next.GetCpuSeconds())
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the sample time never moved past %d", first.GetSampledAtMs())
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// usage is the controlled component's first container's usage, waiting while
+// the platform has not sampled it yet (Unavailable).
+func (f Fixture) usage(t *testing.T, pod string) *chaos.ContainerUsage {
+	t.Helper()
+	deadline := time.Now().Add(f.Timeout)
+	for {
+		got, err := f.Target.ContainerUsage(t.Context(), &chaos.ContainerUsageReq{Component: f.Controlled})
+		if err == nil {
+			if len(got.GetContainers()) == 0 || got.GetContainers()[0].GetPod() != pod {
+				t.Fatalf("ContainerUsage: %v; want %s's containers", got.GetContainers(), pod)
+			}
+			return got.GetContainers()[0]
+		}
+		if status.Code(err) != codes.Unavailable || time.Now().After(deadline) {
+			t.Fatalf("ContainerUsage: %v", err)
+		}
+		time.Sleep(time.Second)
 	}
 }
 

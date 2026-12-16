@@ -197,14 +197,21 @@ nodes** (FailedPrecondition): Chaos Mesh's arm64 chaos-daemon images, through 2.
 
 Example scenarios with observable evidence: `HardKillRecovery` (same pod UIDs, restarts up),
 `NetworkPartitionRecovery` (503 while cut off), `NetworkDelayIsVisible` (readiness slows by the
-latency), `DiskFaultRecovery` (writes refused while reads go on), `CPUStressStaysReady` (only Chaos
-Mesh's AllInjected: PodMetric reads the component's own /metrics, and the stressor is not its process).
+latency), `DiskFaultRecovery` (writes refused while reads go on), `CPUStressStaysReady` (the component's CPU,
+measured through ContainerUsage, rises by half a core or more under the stress).
 
 **PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
 `/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
 port, and parses the text exposition format itself (no Prometheus dependency). A metric the component
 declares with no matching series is an empty reply; one it does not expose at all is NotFound, so a
 misspelled name never reads as zero.
+
+**ContainerUsage** (`internal/kubetarget/usage.go`, capability `container-usage`) reads each container's
+cumulative CPU seconds and working-set memory from the kubelet's `/metrics/resource`, through the API
+server's node proxy (`get` on `nodes/proxy`), so it needs nothing installed. Those figures count the
+whole cgroup, so a Chaos Mesh stressor shows up where PodMetric never could. The SDKs' `CPUCores` /
+`CpuCoresAsync` turn two readings into cores. **chaos-lab installs no Prometheus**: point-in-time reads
+cover scenarios, and the history soak runs (#9) will need is the provider's opt-in, like Chaos Mesh.
 
 **Not yet**: the Kafka and Redis primitives (#26, #27; the descriptor's `endpoints` are reserved for
 them), and soak runs. Port-forward has run against real kind clusters (the kind-compose-provider

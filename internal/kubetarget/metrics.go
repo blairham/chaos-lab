@@ -189,6 +189,7 @@ type sample struct {
 	labels map[string]string
 	name   string
 	value  float64
+	tsMs   int64 // the sample's own timestamp, 0 when it has none
 }
 
 // parseSample parses `name{a="1",b="x\"y"} value [timestamp]`.
@@ -215,6 +216,11 @@ func parseSample(line string) (sample, error) {
 		return s, status.Errorf(codes.InvalidArgument, "value %q in %q", f[0], line)
 	}
 	s.value = v
+	if len(f) == 2 {
+		if s.tsMs, err = strconv.ParseInt(f[1], 10, 64); err != nil {
+			return s, status.Errorf(codes.InvalidArgument, "timestamp %q in %q", f[1], line)
+		}
+	}
 	return s, nil
 }
 

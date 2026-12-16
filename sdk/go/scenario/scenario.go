@@ -50,6 +50,8 @@ const (
 	ChaosMesh     = chaos.CapChaosMesh
 	PodScoped     = chaos.CapPodScoped
 	Exec          = chaos.CapExec
+	// ContainerUsage: Target.ContainerUsage.
+	ContainerUsage = chaos.CapContainerUsage
 )
 
 // Scenario is the contract a chaos scenario implements.

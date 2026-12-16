@@ -25,6 +25,11 @@ const (
 	// but declares nothing advertises itself as runnable everywhere, and then
 	// dies mid-run on UNIMPLEMENTED after its environment was stood up.
 	CapExec = "exec"
+
+	// CapContainerUsage is "this target can read a container's CPU and memory
+	// as the platform measures them" (ContainerUsage). String-only, like
+	// CapExec.
+	CapContainerUsage = "container-usage"
 )
 
 // capabilityNames maps the deprecated enum onto the canonical strings, so

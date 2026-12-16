@@ -19,6 +19,13 @@ public sealed record HttpResponse(int Code, IReadOnlyDictionary<string, string> 
 /// </summary>
 public sealed record PodStatus(string Name, string Uid, int Restarts, bool Ready);
 
+/// <summary>
+/// One container's resource usage as the platform measures it: everything in its cgroup, a
+/// fault's stressor included. CPU seconds are cumulative; <c>SampledAt</c> is null when the
+/// platform gave no time.
+/// </summary>
+public sealed record ContainerUsage(string Pod, string Container, double CpuSeconds, double MemoryBytes, DateTimeOffset? SampledAt);
+
 /// <summary>A live (or, on a dry run, rendered) Chaos Mesh experiment.</summary>
 public sealed class ChaosHandle
 {
@@ -159,6 +166,63 @@ public sealed class Target
             throw new InvalidOperationException($"the Target reports no pod statuses for {component} (an older Target?)");
         }
         return r.Statuses.Select(s => new PodStatus(s.Name, s.Uid, s.Restarts, s.Ready)).ToList();
+    }
+
+    // ── resource usage ──
+
+    /// <summary>
+    /// The usage of every container of the component's Running pods. Needs
+    /// <see cref="Capability.ContainerUsage"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<ContainerUsage>> ContainerUsageAsync(string component)
+    {
+        var r = await _client.ContainerUsageAsync(
+            new Chaoslab.ContainerUsageReq { Component = component }, cancellationToken: Cancelled);
+        return r.Containers.Select(c => new ContainerUsage(
+            c.Pod, c.Container, c.CpuSeconds, c.MemoryBytes,
+            c.SampledAtMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(c.SampledAtMs) : null)).ToList();
+    }
+
+    /// <summary>
+    /// The component's CPU use over <paramref name="window"/>, in cores, summed over its
+    /// containers: two readings apart, each container's CPU seconds over the time between its
+    /// own samples. A container that restarted, or is in only one reading, is left out. The
+    /// kubelet samples every few seconds, so keep the window at 15s or more.
+    /// </summary>
+    public async Task<double> CpuCoresAsync(string component, TimeSpan window)
+    {
+        var before = await ContainerUsageAsync(component);
+        var start = DateTimeOffset.UtcNow;
+        await Task.Delay(window, Cancelled);
+        var after = await ContainerUsageAsync(component);
+        return Cores(before, after, DateTimeOffset.UtcNow - start);
+    }
+
+    internal static double Cores(IReadOnlyList<ContainerUsage> before, IReadOnlyList<ContainerUsage> after, TimeSpan wall)
+    {
+        var prev = before.ToDictionary(u => (u.Pod, u.Container));
+        double total = 0;
+        var matched = 0;
+        foreach (var b in after)
+        {
+            if (!prev.TryGetValue((b.Pod, b.Container), out var a) || b.CpuSeconds < a.CpuSeconds)
+            {
+                continue;
+            }
+            var dt = a.SampledAt is { } sa && b.SampledAt is { } sb ? (sb - sa).TotalSeconds : wall.TotalSeconds;
+            if (dt <= 0)
+            {
+                throw new InvalidOperationException(
+                    $"{b.Pod}/{b.Container}: the platform sampled it once in the window; measure over a longer one");
+            }
+            total += (b.CpuSeconds - a.CpuSeconds) / dt;
+            matched++;
+        }
+        if (matched == 0)
+        {
+            throw new InvalidOperationException("no container was in both readings");
+        }
+        return total;
     }
 
     // ── exec ──

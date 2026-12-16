@@ -116,6 +116,9 @@ public static class Capability
     /// <summary>Run a command inside a component.</summary>
     public const string Exec = "exec";
 
+    /// <summary>Read a container's CPU and memory as the platform measures them.</summary>
+    public const string ContainerUsage = "container-usage";
+
     // The deprecated enum onto the canonical names: the C# twin of caps.go's capabilityNames.
     private static readonly IReadOnlyDictionary<Chaoslab.Capability, string> LegacyNames =
         new Dictionary<Chaoslab.Capability, string>

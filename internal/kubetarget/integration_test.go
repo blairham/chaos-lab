@@ -210,3 +210,76 @@ exec httpd -f -p 8080 -h /a`
 		t.Errorf("depth on 8080 (it is on 9090 only): %v; want NotFound", err)
 	}
 }
+
+// ContainerUsage on a real kubelet: a container spinning one core reads as
+// about one core, and an idle one beside it as nearly none (the control).
+func TestIntegrationContainerUsage(t *testing.T) {
+	tg, _ := itEnv(t, map[string]*chaos.ComponentRef{
+		"busy": {Selector: map[string]string{"app": "busy"}},
+		"idle": {Selector: map[string]string{"app": "idle"}},
+	}, func(ctx context.Context, cs kubernetes.Interface, ns string) error {
+		busy := boxPod("busy", corev1.RestartPolicyAlways)
+		busy.Spec.Containers[0].Command = []string{"sh", "-c", "while :; do :; done"}
+		if _, err := cs.CoreV1().Pods(ns).Create(ctx, busy, metav1.CreateOptions{}); err != nil {
+			return err
+		}
+		_, err := cs.CoreV1().Pods(ns).Create(ctx, boxPod("idle", corev1.RestartPolicyAlways), metav1.CreateOptions{})
+		return err
+	})
+	ctx := t.Context()
+	read := func(comp string) *chaos.ContainerUsage {
+		t.Helper()
+		var got *chaos.ContainerUsageReply
+		err := wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
+			var err error
+			got, err = tg.ContainerUsage(ctx, &chaos.ContainerUsageReq{Component: comp})
+			return err == nil && len(got.GetContainers()) == 1, nil
+		})
+		if err != nil {
+			t.Fatalf("ContainerUsage %s: %v", comp, err)
+		}
+		return got.GetContainers()[0]
+	}
+	// cores between two samples the kubelet took at least 10s apart
+	rate := func(comp string) float64 {
+		t.Helper()
+		a := read(comp)
+		var b *chaos.ContainerUsage
+		_ = wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, false, func(context.Context) (bool, error) {
+			b = read(comp)
+			return b.GetSampledAtMs()-a.GetSampledAtMs() >= 10_000, nil
+		})
+		dt := float64(b.GetSampledAtMs()-a.GetSampledAtMs()) / 1000
+		if dt < 10 {
+			t.Fatalf("%s: the kubelet's samples never moved 10s apart (%v, %v)", comp, a, b)
+		}
+		r := (b.GetCpuSeconds() - a.GetCpuSeconds()) / dt
+		t.Logf("%s: %.3f cores over %.1fs, %.0f bytes", comp, r, dt, b.GetMemoryBytes())
+		return r
+	}
+	if r := rate("busy"); r < 0.7 || r > 1.3 {
+		t.Errorf("busy: %.3f cores; want about 1", r)
+	}
+	if r := rate("idle"); r > 0.1 {
+		t.Errorf("idle: %.3f cores; want nearly 0", r)
+	}
+	if os.Getenv("CHAOS_LAB_IT_CHAOS_MESH") != "1" {
+		return
+	}
+	// The point of ContainerUsage: a StressChaos stressor runs in the target
+	// container's cgroup, so the idle container now reads as busy.
+	h, err := tg.InjectChaosMesh(ctx, &chaos.ChaosMeshReq{
+		Kind: "StressChaos", Component: "idle", Duration: "5m",
+		SpecJson: `{"mode":"all","stressors":{"cpu":{"workers":1,"load":100}}}`,
+	})
+	if err != nil {
+		t.Fatalf("StressChaos: %v", err)
+	}
+	defer func() { _, _ = tg.RevertChaosMesh(context.WithoutCancel(ctx), h) }() //nolint:errcheck // cleanup
+	if ok, err := tg.WaitChaosInjected(ctx, h); err != nil || !ok.GetValue() {
+		t.Fatalf("StressChaos not injected: %v, %v", ok, err)
+	}
+	if r := rate("idle"); r < 0.5 {
+		t.Errorf("idle under StressChaos (1 worker, 100%%): %.3f cores; want the stressor's load", r)
+	}
+}

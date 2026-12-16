@@ -41,7 +41,9 @@ import (
 
 // BuiltinCaps is what this Target implements on any cluster. An environment's
 // own capabilities (EnvironmentDescriptor.capability_names) are added to it.
-var BuiltinCaps = []string{chaos.CapInfraFault, chaos.CapPodScoped, chaos.CapExec, chaos.CapMetricsScrape}
+var BuiltinCaps = []string{
+	chaos.CapInfraFault, chaos.CapPodScoped, chaos.CapExec, chaos.CapMetricsScrape, chaos.CapContainerUsage,
+}
 
 // defaultReadyPath is HttpReady's path when a component names none.
 const defaultReadyPath = "/ready"
@@ -55,6 +57,7 @@ type Target struct {
 	cs           kubernetes.Interface
 	dyn          dynamic.Interface
 	forward      forwardFunc
+	nodeMetrics  nodeMetricsFunc
 	env          *chaos.EnvironmentDescriptor
 	restCfg      *rest.Config
 	forwards     map[string]*openForward
@@ -99,6 +102,7 @@ func New(ctx context.Context, env *chaos.EnvironmentDescriptor) (*Target, error)
 	t := newWithClient(env, cs)
 	t.restCfg = cfg
 	t.forward = t.spdyForward
+	t.nodeMetrics = kubeletResourceMetrics(cs)
 	t.dyn = dyn
 	t.chaosMesh = hasChaosMesh(ctx, cs)
 	return t, nil
