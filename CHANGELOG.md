@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/blairham/chaos-lab/compare/v0.1.0...v0.2.0) (2026-12-16)
+
+
+### Added
+
+* C# scenario SDK, ChaosLab.Sdk ([#24](https://github.com/blairham/chaos-lab/issues/24)) ([bba06a3](https://github.com/blairham/chaos-lab/commit/bba06a3d1edf815da0b5e8e80af0878e5012b12e))
+* implement PodMetric on the kube Target ([#28](https://github.com/blairham/chaos-lab/issues/28)) ([dd7dd6f](https://github.com/blairham/chaos-lab/commit/dd7dd6f31073f722f613ed52e1c18a2fa4db1a20)), closes [#7](https://github.com/blairham/chaos-lab/issues/7)
+* measure a component's container CPU and memory (ContainerUsage) ([#30](https://github.com/blairham/chaos-lab/issues/30)) ([24f1b98](https://github.com/blairham/chaos-lab/commit/24f1b98fe09516729ba9dd4c77ad8e72ad4dbcdd)), closes [#29](https://github.com/blairham/chaos-lab/issues/29)
+* read container CPU and memory from Prometheus ([#35](https://github.com/blairham/chaos-lab/issues/35)) ([a1bd122](https://github.com/blairham/chaos-lab/commit/a1bd122a21a2dc90fa3c19c987a02816c49d1649)), closes [#34](https://github.com/blairham/chaos-lab/issues/34)
+* **release:** host the homebrew bottles on GitHub Packages ([#32](https://github.com/blairham/chaos-lab/issues/32)) ([5637ba6](https://github.com/blairham/chaos-lab/commit/5637ba6decc6d339e37157ee4276db0825ee9769))
+
 ## [0.1.0](https://github.com/blairham/chaos-lab/compare/v0.0.1...v0.1.0) (2026-12-16)
 
 
