@@ -3,8 +3,9 @@
 
 // Command cpustress-scenario burns CPU in a component's pods with a Chaos Mesh
 // StressChaos and asserts it stays ready throughout. The evidence the stress
-// ran is Chaos Mesh's own AllInjected: chaos-lab cannot read pod metrics yet
-// (PodMetric), so the load itself is not measured. Needs chaos-mesh.
+// ran is Chaos Mesh's own AllInjected. PodMetric reads what the component's
+// own /metrics exposes, and the stressor is not the component's process, so
+// the load itself is not measured. Needs chaos-mesh.
 //
 //	chaos-lab run -s CPUStressStaysReady --set component=api ...
 package main

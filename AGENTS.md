@@ -198,9 +198,15 @@ nodes** (FailedPrecondition): Chaos Mesh's arm64 chaos-daemon images, through 2.
 Example scenarios with observable evidence: `HardKillRecovery` (same pod UIDs, restarts up),
 `NetworkPartitionRecovery` (503 while cut off), `NetworkDelayIsVisible` (readiness slows by the
 latency), `DiskFaultRecovery` (writes refused while reads go on), `CPUStressStaysReady` (only Chaos
-Mesh's AllInjected: the load itself is not measured until PodMetric exists).
+Mesh's AllInjected: PodMetric reads the component's own /metrics, and the stressor is not its process).
 
-**Not yet**: PodMetric, the Kafka and Redis primitives (the descriptor's `endpoints` are reserved for
+**PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
+`/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
+port, and parses the text exposition format itself (no Prometheus dependency). A metric the component
+declares with no matching series is an empty reply; one it does not expose at all is NotFound, so a
+misspelled name never reads as zero.
+
+**Not yet**: the Kafka and Redis primitives (#26, #27; the descriptor's `endpoints` are reserved for
 them), and soak runs. Port-forward has run against real kind clusters (the kind-compose-provider
 e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
 build tag `integration`, run by `make integration` and `integration.yml`).

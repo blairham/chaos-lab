@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -165,5 +167,46 @@ func TestIntegrationWipePaths(t *testing.T) {
 	_, err := tg.WipePaths(ctx, &chaos.WipeReq{Component: "box", Paths: []string{"/proc/1"}})
 	if err == nil || !strings.Contains(err.Error(), "exit") {
 		t.Errorf("wiping /proc/1: err = %v, want the failed rm reported", err)
+	}
+}
+
+// PodMetric through a real port-forward: a busybox httpd serving a fixed
+// exposition on the component's HTTP port and another on a second port.
+func TestIntegrationPodMetric(t *testing.T) {
+	const script = `mkdir -p /a /b
+printf '# TYPE hits_total counter\nhits_total{code="200"} 12\nhits_total{code="503"} 3\n' > /a/metrics
+printf '# TYPE depth gauge\ndepth 7\n' > /b/metrics
+httpd -p 9090 -h /b
+exec httpd -f -p 8080 -h /a`
+	tg, _ := itEnv(t, map[string]*chaos.ComponentRef{"web": {Selector: map[string]string{"app": "web"}, HttpPort: 8080}},
+		func(ctx context.Context, cs kubernetes.Interface, ns string) error {
+			p := boxPod("web", corev1.RestartPolicyAlways)
+			p.Spec.Containers[0].Command = []string{"sh", "-c", script}
+			_, err := cs.CoreV1().Pods(ns).Create(ctx, p, metav1.CreateOptions{})
+			return err
+		})
+	ctx := t.Context()
+	var got *chaos.PodMetricReply
+	err := wait.PollUntilContextTimeout(ctx, time.Second, time.Minute, true, func(ctx context.Context) (bool, error) {
+		var err error
+		got, err = tg.PodMetric(ctx, &chaos.PodMetricReq{
+			Component: "web", MetricName: "hits_total", Labels: map[string]string{"code": "503"},
+		})
+		return err == nil, nil
+	})
+	if err != nil || len(got.GetValues()) != 1 || got.GetValues()[`code="503"`] != 3 {
+		t.Fatalf("hits_total{code=503}: %v, %v", got.GetValues(), err)
+	}
+	other, err := tg.PodMetric(ctx, &chaos.PodMetricReq{Component: "web", Port: 9090, MetricName: "depth"})
+	if err != nil || other.GetValues()[""] != 7 {
+		t.Fatalf("depth on 9090: %v, %v", other.GetValues(), err)
+	}
+	if _, err := tg.PodMetric(
+		ctx,
+		&chaos.PodMetricReq{Component: "web", MetricName: "depth"},
+	); status.Code(
+		err,
+	) != codes.NotFound {
+		t.Errorf("depth on 8080 (it is on 9090 only): %v; want NotFound", err)
 	}
 }
