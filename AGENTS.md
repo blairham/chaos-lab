@@ -47,6 +47,9 @@ chaos-lab history -coverage   # latest status per scenario and backend; exits 2 
   for the three plugin kinds. Imports nothing else from this repo.
 - `sdk/go/scenario/` — Go SDK for scenario authors.
 - `sdk/go/provider/` — Go SDK for provider authors: implement `Provider`, call `Serve`.
+- `sdk/go/rig/` — renders the environment a scenario declares (a `RigSpec`) into a docker-compose
+  project. The only place knobs get their meaning: every provider that runs compose renders through
+  it, so backends cannot drift. Unknown knobs and malformed values are errors.
 - `internal/host/` — plugin discovery, the per-run Target socket, extension routing, the provider
   client, and the runner.
 - `internal/targettest/` — the conformance suite every Target must pass: each primitive as behavior
@@ -120,7 +123,9 @@ func main() { provider.Serve(myProvider{}) }
 
 - **A provider never sees a scenario.** It gets a `RigSpec` (component names, knobs, env overrides)
   or a list of environment files (a k5 stack, a compose file), absolute paths, and the opaque
-  `-provider-opt` bag.
+  `-provider-opt` bag. A provider that runs compose turns a `RigSpec` into a project with
+  `sdk/go/rig`; the knobs are listed in its package doc. A component restarts `always` unless its
+  `restart` knob says otherwise, so a killed container comes back.
 - **It answers with a descriptor**: an explicit kube context, a namespace, and per component a pod
   label selector, plus optionally the controller (`Deployment`/`StatefulSet`) for Scale, the HTTP
   port, the container and the readiness path. Extra capabilities and named endpoints (`kafka`,
