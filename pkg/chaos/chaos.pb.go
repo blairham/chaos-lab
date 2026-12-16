@@ -3328,7 +3328,14 @@ type EnvironmentDescriptor struct {
 	Label string `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
 	// Named, host-reachable addresses: "kafka" -> "127.0.0.1:9092",
 	// "redis" -> "127.0.0.1:6379". The Kafka and Redis primitives read these.
-	Endpoints     map[string]string `protobuf:"bytes,7,rep,name=endpoints,proto3" json:"endpoints,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// "prometheus" is what ContainerUsage reads, and may also be inside the
+	// cluster: an http(s) URL, or <namespace>/<service>:<port>, which the host
+	// port-forwards to. It must scrape the kubelets' cAdvisor metrics.
+	Endpoints map[string]string `protobuf:"bytes,7,rep,name=endpoints,proto3" json:"endpoints,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// With no "prometheus" endpoint, let ContainerUsage read each node's kubelet
+	// through the API server. Off by default: it needs get on nodes/proxy, which
+	// covers every node and can run commands in any pod on it.
+	KubeletUsage  bool `protobuf:"varint,8,opt,name=kubelet_usage,json=kubeletUsage,proto3" json:"kubelet_usage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3410,6 +3417,13 @@ func (x *EnvironmentDescriptor) GetEndpoints() map[string]string {
 		return x.Endpoints
 	}
 	return nil
+}
+
+func (x *EnvironmentDescriptor) GetKubeletUsage() bool {
+	if x != nil {
+		return x.KubeletUsage
+	}
+	return false
 }
 
 type ComponentRef struct {
@@ -3762,7 +3776,7 @@ const file_chaos_proto_rawDesc = "" +
 	"\x04step\x18\x01 \x01(\v2\x0e.chaoslab.StepH\x00R\x04step\x12%\n" +
 	"\x03log\x18\x02 \x01(\v2\x11.chaoslab.LogLineH\x00R\x03log\x127\n" +
 	"\x05ready\x18\x03 \x01(\v2\x1f.chaoslab.EnvironmentDescriptorH\x00R\x05readyB\x06\n" +
-	"\x04kind\"\xed\x03\n" +
+	"\x04kind\"\x92\x04\n" +
 	"\x15EnvironmentDescriptor\x12!\n" +
 	"\fkube_context\x18\x01 \x01(\tR\vkubeContext\x12\x1e\n" +
 	"\n" +
@@ -3774,7 +3788,8 @@ const file_chaos_proto_rawDesc = "" +
 	"components\x12)\n" +
 	"\x10capability_names\x18\x05 \x03(\tR\x0fcapabilityNames\x12\x14\n" +
 	"\x05label\x18\x06 \x01(\tR\x05label\x12L\n" +
-	"\tendpoints\x18\a \x03(\v2..chaoslab.EnvironmentDescriptor.EndpointsEntryR\tendpoints\x1aU\n" +
+	"\tendpoints\x18\a \x03(\v2..chaoslab.EnvironmentDescriptor.EndpointsEntryR\tendpoints\x12#\n" +
+	"\rkubelet_usage\x18\b \x01(\bR\fkubeletUsage\x1aU\n" +
 	"\x0fComponentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
 	"\x05value\x18\x02 \x01(\v2\x16.chaoslab.ComponentRefR\x05value:\x028\x01\x1a<\n" +

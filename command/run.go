@@ -162,7 +162,10 @@ func (c *RunCommand) provider(mgr *host.Manager, opts RunOptions) (host.Provider
 	if err != nil {
 		return nil, "", nil, err
 	}
-	return host.StaticProvider{Env: env}, "attach:" + env.GetKubeContext(), func() {}, nil
+	return host.StaticProvider{
+		Env:      env,
+		Detected: kubetarget.DetectedCaps,
+	}, "attach:" + env.GetKubeContext(), func() {}, nil
 }
 
 func newKubeTarget(ctx context.Context, env *chaos.EnvironmentDescriptor) (chaos.TargetServer, func(), error) {

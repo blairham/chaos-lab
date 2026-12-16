@@ -17,7 +17,7 @@ import (
 	"github.com/blairham/chaos-lab/sdk/go/scenario"
 )
 
-// measureWindow is long enough for the kubelet to sample twice.
+// measureWindow is how much of the stress each CPU reading covers, at least.
 const measureWindow = 20 * time.Second
 
 // minRise is how much CPU one stress worker at 100% must add, in cores; less
@@ -49,7 +49,7 @@ func (cpuStress) Run(ctx context.Context, t *scenario.Target) scenario.Verdict {
 		return t.Fail("CPU before the stress: %v", err)
 	}
 	t.Step("%s uses %.2f cores before the stress", comp, baseline)
-	h, err := t.StressCPU(ctx, comp, 1, 100, "5m")
+	h, err := t.StressCPU(ctx, comp, 1, 100, "15m")
 	if err != nil {
 		return t.Fail("stress: %v", err)
 	}

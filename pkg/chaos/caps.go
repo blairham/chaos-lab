@@ -32,6 +32,10 @@ const (
 	CapContainerUsage = "container-usage"
 )
 
+// EndpointPrometheus is the EnvironmentDescriptor.endpoints key of the
+// Prometheus ContainerUsage reads.
+const EndpointPrometheus = "prometheus"
+
 // capabilityNames maps the deprecated enum onto the canonical strings, so
 // older SDKs/bridges that still emit enum values gate identically against
 // string-capability targets (and vice versa) during the transition.

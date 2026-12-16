@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"slices"
 	"sort"
@@ -42,8 +43,13 @@ import (
 // BuiltinCaps is what this Target implements on any cluster. An environment's
 // own capabilities (EnvironmentDescriptor.capability_names) are added to it.
 var BuiltinCaps = []string{
-	chaos.CapInfraFault, chaos.CapPodScoped, chaos.CapExec, chaos.CapMetricsScrape, chaos.CapContainerUsage,
+	chaos.CapInfraFault, chaos.CapPodScoped, chaos.CapExec, chaos.CapMetricsScrape,
 }
+
+// DetectedCaps are the capabilities New looks for in the environment: Info
+// advertises each only when it is really there. A run attached to an
+// environment nobody promised anything about waits for that answer.
+var DetectedCaps = []string{chaos.CapChaosMesh, chaos.CapContainerUsage}
 
 // defaultReadyPath is HttpReady's path when a component names none.
 const defaultReadyPath = "/ready"
@@ -58,6 +64,8 @@ type Target struct {
 	dyn          dynamic.Interface
 	forward      forwardFunc
 	nodeMetrics  nodeMetricsFunc
+	usage        usageFunc // nil: no source, container-usage not advertised
+	prom         *prometheus
 	env          *chaos.EnvironmentDescriptor
 	restCfg      *rest.Config
 	forwards     map[string]*openForward
@@ -105,6 +113,11 @@ func New(ctx context.Context, env *chaos.EnvironmentDescriptor) (*Target, error)
 	t.nodeMetrics = kubeletResourceMetrics(cs)
 	t.dyn = dyn
 	t.chaosMesh = hasChaosMesh(ctx, cs)
+	usage, err := t.usageSource(ctx)
+	if err != nil {
+		slog.InfoContext(ctx, "container usage is unavailable", "reason", err)
+	}
+	t.usage = usage
 	return t, nil
 }
 
@@ -128,13 +141,22 @@ func (t *Target) Close() {
 }
 
 // Info reports the Target's capabilities: the built-in ones, chaos-mesh when
-// the cluster serves it, and the environment's.
+// the cluster serves it, container-usage when a source answers, and the
+// environment's.
 func (t *Target) Info(context.Context, *chaos.Empty) (*chaos.TargetInfo, error) {
 	extra := append([]string(nil), BuiltinCaps...)
 	if t.chaosMesh {
 		extra = append(extra, chaos.CapChaosMesh)
 	}
-	extra = append(extra, t.env.GetCapabilityNames()...)
+	if t.usage != nil {
+		extra = append(extra, chaos.CapContainerUsage)
+	}
+	for _, c := range t.env.GetCapabilityNames() {
+		// Only a source that answered offers it, whatever the environment says.
+		if c != chaos.CapContainerUsage {
+			extra = append(extra, c)
+		}
+	}
 	return chaos.NewTargetInfo("kube", t.env.GetLabel(), nil, extra), nil
 }
 

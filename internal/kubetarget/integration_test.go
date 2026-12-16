@@ -10,17 +10,25 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
+	"sigs.k8s.io/yaml"
 
+	"github.com/blairham/chaos-lab/internal/targettest"
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
@@ -28,6 +36,10 @@ import (
 // context (CHAOS_LAB_IT_KUBECONFIG its kubeconfig, else the default). Each test
 // makes its own namespace and deletes it. Never point them at a cluster that
 // matters. make integration runs them on a kind cluster of their own.
+
+// itPrometheus names its port, and the Service names the pod's, so both lookups
+// are exercised.
+const itPrometheus = "monitoring/prometheus:web"
 
 func itTarget(t *testing.T) (*Target, string) {
 	t.Helper()
@@ -55,6 +67,7 @@ func boxPod(name string, restart corev1.RestartPolicy) *corev1.Pod {
 func itEnv(
 	t *testing.T, comps map[string]*chaos.ComponentRef,
 	setup func(ctx context.Context, cs kubernetes.Interface, ns string) error,
+	with ...func(*chaos.EnvironmentDescriptor),
 ) (*Target, string) {
 	t.Helper()
 	kctx := os.Getenv("CHAOS_LAB_IT_CONTEXT")
@@ -66,15 +79,32 @@ func itEnv(
 		t.Fatal(err)
 	}
 	ns := "chaoslab-it-" + hex.EncodeToString(b)
-	tg, err := New(t.Context(), &chaos.EnvironmentDescriptor{
+	desc := &chaos.EnvironmentDescriptor{
 		Kubeconfig: os.Getenv("CHAOS_LAB_IT_KUBECONFIG"), KubeContext: kctx, Namespace: ns, Label: "it",
 		Components: comps,
-	})
+		// testdata/prometheus.yaml, which make integration applies.
+		Endpoints: map[string]string{chaos.EndpointPrometheus: itPrometheus},
+	}
+	for _, w := range with {
+		w(desc)
+	}
+	tg, err := New(t.Context(), desc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(tg.Close)
 	ctx := t.Context()
+	if len(desc.GetEndpoints()) > 0 && tg.usage == nil {
+		// Prometheus is ready before its first scrape.
+		err = wait.PollUntilContextTimeout(ctx, time.Second, time.Minute, true, func(ctx context.Context) (bool, error) {
+			var uerr error
+			tg.usage, uerr = tg.usageSource(ctx)
+			return uerr == nil, nil
+		})
+		if err != nil {
+			t.Fatalf("Prometheus has no container metrics after a minute: %v", err)
+		}
+	}
 	if _, err := tg.cs.CoreV1().Namespaces().Create(ctx,
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -211,9 +241,30 @@ exec httpd -f -p 8080 -h /a`
 	}
 }
 
-// ContainerUsage on a real kubelet: a container spinning one core reads as
-// about one core, and an idle one beside it as nearly none (the control).
+// ContainerUsage from each source: a container spinning one core reads as about
+// one core, and an idle one beside it as nearly none (the control).
 func TestIntegrationContainerUsage(t *testing.T) {
+	t.Run("prometheus", func(t *testing.T) { checkContainerUsage(t) })
+	t.Run("kubelet", func(t *testing.T) {
+		checkContainerUsage(t, func(d *chaos.EnvironmentDescriptor) { d.Endpoints, d.KubeletUsage = nil, true })
+	})
+	t.Run("none", func(t *testing.T) {
+		tg, _ := itEnv(t, map[string]*chaos.ComponentRef{"box": {Selector: map[string]string{"app": "box"}}}, oneBox,
+			func(d *chaos.EnvironmentDescriptor) { d.Endpoints = nil })
+		info, err := tg.Info(t.Context(), &chaos.Empty{})
+		if err != nil || contains(info.GetCapabilityNames(), chaos.CapContainerUsage) {
+			t.Errorf("with no source: %v, %v; want no container-usage", info.GetCapabilityNames(), err)
+		}
+	})
+}
+
+func oneBox(ctx context.Context, cs kubernetes.Interface, ns string) error {
+	_, err := cs.CoreV1().Pods(ns).Create(ctx, boxPod("box", corev1.RestartPolicyAlways), metav1.CreateOptions{})
+	return err
+}
+
+func containerUsageTarget(t *testing.T, with ...func(*chaos.EnvironmentDescriptor)) *Target {
+	t.Helper()
 	tg, _ := itEnv(t, map[string]*chaos.ComponentRef{
 		"busy": {Selector: map[string]string{"app": "busy"}},
 		"idle": {Selector: map[string]string{"app": "idle"}},
@@ -225,42 +276,18 @@ func TestIntegrationContainerUsage(t *testing.T) {
 		}
 		_, err := cs.CoreV1().Pods(ns).Create(ctx, boxPod("idle", corev1.RestartPolicyAlways), metav1.CreateOptions{})
 		return err
-	})
+	}, with...)
+	return tg
+}
+
+func checkContainerUsage(t *testing.T, with ...func(*chaos.EnvironmentDescriptor)) {
+	t.Helper()
+	tg := containerUsageTarget(t, with...)
 	ctx := t.Context()
-	read := func(comp string) *chaos.ContainerUsage {
-		t.Helper()
-		var got *chaos.ContainerUsageReply
-		err := wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
-			var err error
-			got, err = tg.ContainerUsage(ctx, &chaos.ContainerUsageReq{Component: comp})
-			return err == nil && len(got.GetContainers()) == 1, nil
-		})
-		if err != nil {
-			t.Fatalf("ContainerUsage %s: %v", comp, err)
-		}
-		return got.GetContainers()[0]
-	}
-	// cores between two samples the kubelet took at least 10s apart
-	rate := func(comp string) float64 {
-		t.Helper()
-		a := read(comp)
-		var b *chaos.ContainerUsage
-		_ = wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, false, func(context.Context) (bool, error) {
-			b = read(comp)
-			return b.GetSampledAtMs()-a.GetSampledAtMs() >= 10_000, nil
-		})
-		dt := float64(b.GetSampledAtMs()-a.GetSampledAtMs()) / 1000
-		if dt < 10 {
-			t.Fatalf("%s: the kubelet's samples never moved 10s apart (%v, %v)", comp, a, b)
-		}
-		r := (b.GetCpuSeconds() - a.GetCpuSeconds()) / dt
-		t.Logf("%s: %.3f cores over %.1fs, %.0f bytes", comp, r, dt, b.GetMemoryBytes())
-		return r
-	}
-	if r := rate("busy"); r < 0.7 || r > 1.3 {
+	if r := itRate(t, tg, "busy"); r < 0.7 || r > 1.3 {
 		t.Errorf("busy: %.3f cores; want about 1", r)
 	}
-	if r := rate("idle"); r > 0.1 {
+	if r := itRate(t, tg, "idle"); r > 0.1 {
 		t.Errorf("idle: %.3f cores; want nearly 0", r)
 	}
 	if os.Getenv("CHAOS_LAB_IT_CHAOS_MESH") != "1" {
@@ -279,7 +306,149 @@ func TestIntegrationContainerUsage(t *testing.T) {
 	if ok, err := tg.WaitChaosInjected(ctx, h); err != nil || !ok.GetValue() {
 		t.Fatalf("StressChaos not injected: %v, %v", ok, err)
 	}
-	if r := rate("idle"); r < 0.5 {
+	if r := itRate(t, tg, "idle"); r < 0.5 {
 		t.Errorf("idle under StressChaos (1 worker, 100%%): %.3f cores; want the stressor's load", r)
 	}
+}
+
+// itRate is comp's CPU in cores over at least 10s, from samples newer than the
+// call: the second to appear was taken after the first was collected.
+func itRate(t *testing.T, tg *Target, comp string) float64 {
+	t.Helper()
+	next := func(after *chaos.ContainerUsage, by int64) *chaos.ContainerUsage {
+		t.Helper()
+		var got *chaos.ContainerUsage
+		err := wait.PollUntilContextTimeout(t.Context(), time.Second, 2*time.Minute, true,
+			func(ctx context.Context) (bool, error) {
+				r, err := tg.ContainerUsage(ctx, &chaos.ContainerUsageReq{Component: comp})
+				if err != nil || len(r.GetContainers()) != 1 {
+					return false, nil
+				}
+				got = r.GetContainers()[0]
+				return got.GetSampledAtMs()-after.GetSampledAtMs() >= by, nil
+			})
+		if err != nil {
+			t.Fatalf("%s: no sample %dms after %v: %v", comp, by, after, err)
+		}
+		return got
+	}
+	a := next(next(next(nil, 1), 1), 1)
+	b := next(a, 10_000)
+	dt := float64(b.GetSampledAtMs()-a.GetSampledAtMs()) / 1000
+	r := (b.GetCpuSeconds() - a.GetCpuSeconds()) / dt
+	t.Logf("%s: %.3f cores over %.1fs, %.0f bytes", comp, r, dt, b.GetMemoryBytes())
+	return r
+}
+
+// docs/remote-rbac.yaml is enough: a user with those roles and nothing else
+// runs the primitives, and cannot reach the kubelets.
+func TestIntegrationRemoteRole(t *testing.T) {
+	admin, ns := itEnv(t, map[string]*chaos.ComponentRef{"ctl": {Selector: map[string]string{"app": "ctl"}}},
+		func(ctx context.Context, cs kubernetes.Interface, ns string) error {
+			tmpl := boxPod("ctl", corev1.RestartPolicyAlways)
+			tmpl.Spec.Containers[0].Command = []string{
+				"sh",
+				"-c",
+				"mkdir /w && echo up > /w/ready && exec httpd -f -p 8080 -h /w",
+			}
+			_, err := cs.AppsV1().Deployments(ns).Create(ctx, &appsv1.Deployment{
+				ObjectMeta: metav1.ObjectMeta{Name: "ctl"},
+				Spec: appsv1.DeploymentSpec{
+					Selector: &metav1.LabelSelector{MatchLabels: tmpl.Labels},
+					Template: corev1.PodTemplateSpec{ObjectMeta: tmpl.ObjectMeta, Spec: tmpl.Spec},
+				},
+			}, metav1.CreateOptions{})
+			return err
+		})
+	applyRemoteRole(t, admin, ns)
+	tg, err := New(t.Context(), &chaos.EnvironmentDescriptor{
+		Kubeconfig:  runnerKubeconfig(t),
+		KubeContext: os.Getenv("CHAOS_LAB_IT_CONTEXT"), Namespace: ns, Label: "it",
+		Components: map[string]*chaos.ComponentRef{"ctl": {
+			Selector: map[string]string{"app": "ctl"}, HttpPort: 8080, WorkloadKind: "Deployment", WorkloadName: "ctl",
+		}},
+		Endpoints: map[string]string{chaos.EndpointPrometheus: itPrometheus},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tg.Close)
+	if _, err := tg.nodeMetrics(t.Context(), "any"); !apierrors.IsForbidden(err) {
+		t.Fatalf("the runner reads a kubelet: %v; want Forbidden, or this test proves nothing", err)
+	}
+	targettest.Run(t, targettest.Fixture{Target: tg, Controlled: "ctl"})
+	if c, err := tg.HttpReady(t.Context(), &chaos.Component{Component: "ctl"}); err != nil || c.GetCode() != 200 {
+		t.Errorf("HttpReady: %v, %v", c, err)
+	}
+	if _, err := tg.LogLinesSince(t.Context(), &chaos.LogReq{Component: "ctl"}); err != nil {
+		t.Errorf("LogLinesSince: %v", err)
+	}
+	if os.Getenv("CHAOS_LAB_IT_CHAOS_MESH") != "1" {
+		return
+	}
+	h, err := tg.InjectChaosMesh(t.Context(), &chaos.ChaosMeshReq{
+		Kind: "StressChaos", Component: "ctl", Duration: "5m",
+		SpecJson: `{"mode":"all","stressors":{"cpu":{"workers":1,"load":100}}}`,
+	})
+	if err != nil {
+		t.Fatalf("StressChaos: %v", err)
+	}
+	if ok, err := tg.WaitChaosInjected(t.Context(), h); err != nil || !ok.GetValue() {
+		t.Errorf("StressChaos not injected: %v, %v", ok, err)
+	}
+	if _, err := tg.RevertChaosMesh(t.Context(), h); err != nil {
+		t.Errorf("revert: %v", err)
+	}
+}
+
+// applyRemoteRole creates docs/remote-rbac.yaml's objects, with ns for "shop".
+func applyRemoteRole(t *testing.T, tg *Target, ns string) {
+	t.Helper()
+	raw, err := os.ReadFile("../../docs/remote-rbac.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	applied := 0
+	for _, doc := range strings.Split(string(raw), "\n---\n") {
+		u := &unstructured.Unstructured{}
+		if err := yaml.Unmarshal([]byte(doc), &u.Object); err != nil {
+			t.Fatal(err)
+		}
+		if u.GetNamespace() == "shop" {
+			u.SetNamespace(ns)
+		}
+		gvr := rbacv1.SchemeGroupVersion.WithResource(strings.ToLower(u.GetKind()) + "s")
+		if _, err := tg.dyn.Resource(gvr).Namespace(u.GetNamespace()).Create(ctx, u, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		applied++
+		if u.GetNamespace() != ns { // ns is deleted whole
+			t.Cleanup(func() {
+				_ = tg.dyn.Resource(gvr).Namespace(u.GetNamespace()). //nolint:errcheck // a throwaway cluster
+											Delete(context.WithoutCancel(ctx), u.GetName(), metav1.DeleteOptions{})
+			})
+		}
+	}
+	if applied != 4 {
+		t.Fatalf("applied %d objects; want the two roles and their bindings", applied)
+	}
+}
+
+// runnerKubeconfig is the test kubeconfig acting as a member of
+// chaos-lab-runners and of nothing else.
+func runnerKubeconfig(t *testing.T) string {
+	t.Helper()
+	cfg, err := clientcmd.LoadFromFile(os.Getenv("CHAOS_LAB_IT_KUBECONFIG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range cfg.AuthInfos {
+		a.Impersonate, a.ImpersonateGroups = "runner", []string{"chaos-lab-runners"}
+	}
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	if err := clientcmd.WriteToFile(*cfg, path); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

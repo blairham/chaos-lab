@@ -82,6 +82,8 @@ func TestAttachDescriptorFromFlags(t *testing.T) {
 		Ports:      []string{"api=8080"},
 		Workloads:  []string{"api=deploy/api", "db=sts/postgres"},
 		Caps:       []string{"kafka-admin"},
+		Prometheus: "monitoring/prometheus:9090",
+		Kubelet:    true,
 	}.descriptor()
 	if err != nil {
 		t.Fatalf("descriptor: %v", err)
@@ -96,6 +98,9 @@ func TestAttachDescriptorFromFlags(t *testing.T) {
 	}
 	if db := env.GetComponents()["db"]; db.GetWorkloadKind() != "StatefulSet" || db.GetWorkloadName() != "postgres" {
 		t.Fatalf("db = %v", db)
+	}
+	if env.GetEndpoints()["prometheus"] != "monitoring/prometheus:9090" || !env.GetKubeletUsage() {
+		t.Errorf("usage source = %v, kubelet %t", env.GetEndpoints(), env.GetKubeletUsage())
 	}
 	if !reflect.DeepEqual(env.GetCapabilityNames(), []string{"kafka-admin"}) {
 		t.Fatalf("caps = %v", env.GetCapabilityNames())

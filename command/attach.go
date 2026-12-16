@@ -23,11 +23,13 @@ type AttachOptions struct {
 	Context     string   `long:"context"`
 	Kubeconfig  string   `long:"kubeconfig"`
 	Namespace   string   `long:"namespace"`
+	Prometheus  string   `long:"prometheus"`
 	Components  []string `long:"component"`
 	Ports       []string `long:"port"`
 	Workloads   []string `long:"workload"`
 	Caps        []string `long:"capability"`
 	Attach      bool     `long:"attach"`
+	Kubelet     bool     `long:"kubelet-usage"`
 }
 
 const attachOptionsUsage = `
@@ -60,6 +62,17 @@ const attachOptionsUsage = `
   -workload=<name>=<Deployment|StatefulSet>/<object>
     The controller Scale and GracefulStop act on for a component.
 
+  -prometheus=<namespace>/<service>:<port> | <url>
+    The Prometheus that container CPU and memory are read from: a Service in
+    the cluster, reached by port-forward, or a URL this machine reaches. It
+    must scrape the kubelets' cAdvisor metrics. Without it, scenarios that
+    need container-usage are skipped.
+
+  -kubelet-usage
+    Without -prometheus, read container CPU and memory from each node's
+    kubelet. Needs get on nodes/proxy, which can run commands in any pod: for
+    a throwaway cluster, not a shared one.
+
   -capability=<name>
     A capability the environment adds. Repeatable.
 `
@@ -79,6 +92,13 @@ func (o AttachOptions) descriptor() (*chaos.EnvironmentDescriptor, error) {
 	if o.Namespace != "" {
 		env.Namespace = o.Namespace
 	}
+	if o.Prometheus != "" {
+		if env.Endpoints == nil {
+			env.Endpoints = map[string]string{}
+		}
+		env.Endpoints[chaos.EndpointPrometheus] = o.Prometheus
+	}
+	env.KubeletUsage = env.GetKubeletUsage() || o.Kubelet
 	env.CapabilityNames = append(env.CapabilityNames, o.Caps...)
 	if aerr := o.applyComponents(env); aerr != nil {
 		return nil, aerr

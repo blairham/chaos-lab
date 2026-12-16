@@ -277,7 +277,7 @@ type TargetClient interface {
 	// assertion, and distinct from an unreachable component.
 	PodMetric(ctx context.Context, in *PodMetricReq, opts ...grpc.CallOption) (*PodMetricReply, error)
 	// ContainerUsage reports each container's resource usage as the platform
-	// measures it (on kube, the kubelet's /metrics/resource), so it includes
+	// measures it (on kube, cAdvisor's figures from Prometheus), so it includes
 	// anything running in the container's cgroup: a fault's stressor as much as
 	// the app. Values are cumulative and stamped with the time they were
 	// sampled; a rate is two readings apart. pod set narrows it to that instance.
@@ -657,7 +657,7 @@ type TargetServer interface {
 	// assertion, and distinct from an unreachable component.
 	PodMetric(context.Context, *PodMetricReq) (*PodMetricReply, error)
 	// ContainerUsage reports each container's resource usage as the platform
-	// measures it (on kube, the kubelet's /metrics/resource), so it includes
+	// measures it (on kube, cAdvisor's figures from Prometheus), so it includes
 	// anything running in the container's cgroup: a fault's stressor as much as
 	// the app. Values are cumulative and stamped with the time they were
 	// sampled; a rate is two readings apart. pod set narrows it to that instance.

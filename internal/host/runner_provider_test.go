@@ -223,3 +223,27 @@ type provisionClientStream struct {
 func (s *provisionClientStream) Recv() (*chaos.ProvisionEvent, error) {
 	return s.fakeProvisionStream.Recv()
 }
+
+// A capability the Target detects passes the first gate of an attached run, so
+// the Target's own answer decides.
+func TestStaticProviderOffersWhatTheTargetDetects(t *testing.T) {
+	p := StaticProvider{
+		Env:      &chaos.EnvironmentDescriptor{CapabilityNames: []string{"kafka-admin"}},
+		Detected: []string{chaos.CapChaosMesh},
+	}
+	info, err := p.Info(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing := chaos.MissingCaps(
+		[]string{"kafka-admin", chaos.CapChaosMesh},
+		info.GetCapabilityNames(),
+	); len(
+		missing,
+	) > 0 {
+		t.Errorf("the attach provider does not offer %v", missing)
+	}
+	if missing := chaos.MissingCaps([]string{"state-dump"}, info.GetCapabilityNames()); len(missing) == 0 {
+		t.Error("it offers what nobody claimed")
+	}
+}

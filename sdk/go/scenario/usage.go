@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
@@ -43,28 +46,107 @@ func (t *Target) ContainerUsage(ctx context.Context, component string) ([]Usage,
 	return out, nil
 }
 
-// CPUCores measures the component's CPU use over window, in cores, summed over
-// its containers: two ContainerUsage readings window apart, each container's
-// CPU seconds over the time between its own samples. A container that
-// restarted in between, or appears in only one reading, is left out. The
-// kubelet refreshes its figures every few seconds, so a window under 15s may
-// see the same sample twice, which is an error rather than zero.
+// How often CPUCores looks for new samples, and how long past its window it
+// waits for them: a few scrapes of a Prometheus that scrapes every minute.
+const (
+	usagePoll  = 2 * time.Second
+	usageGrace = 5 * time.Minute
+)
+
+// CPUCores measures the component's CPU use over at least window, in cores,
+// summed over its containers: each container's CPU seconds over the time
+// between its own samples. It waits for samples taken after the call, so what
+// the component did before does not count, and the platform's sampling
+// interval sets how much longer than window it takes. A container that
+// restarted in between, or appears in only one reading, is left out.
 func (t *Target) CPUCores(ctx context.Context, component string, window time.Duration) (float64, error) {
-	before, err := t.ContainerUsage(ctx, component)
+	ctx, cancel := context.WithTimeout(ctx, window+usageGrace)
+	defer cancel()
+	return measureCores(ctx, func(ctx context.Context) ([]Usage, error) {
+		return t.ContainerUsage(ctx, component)
+	}, window, usagePoll)
+}
+
+type usageReader func(ctx context.Context) ([]Usage, error)
+
+func measureCores(ctx context.Context, read usageReader, window, poll time.Duration) (float64, error) {
+	before, err := pollUsage(ctx, read, poll, newerThanNow())
 	if err != nil {
 		return 0, err
 	}
 	start := time.Now()
-	select {
-	case <-ctx.Done():
-		return 0, ctx.Err()
-	case <-time.After(window):
-	}
-	after, err := t.ContainerUsage(ctx, component)
+	after, err := pollUsage(ctx, read, poll, pastWindow(before, start, window))
 	if err != nil {
 		return 0, err
 	}
 	return cores(before, after, time.Since(start))
+}
+
+// newerThanNow accepts a reading once every container's sample was taken
+// after the call that started the polling. The first new sample to appear may have been
+// taken just before the call and collected after it; the second was taken
+// after the first was collected.
+func newerThanNow() func([]Usage) bool {
+	seen, advances := map[[2]string]time.Time{}, map[[2]string]int{}
+	return func(us []Usage) bool {
+		fresh := true
+		for _, u := range us {
+			k := [2]string{u.Pod, u.Container}
+			if last, ok := seen[k]; ok && u.SampledAt.After(last) {
+				advances[k]++
+			}
+			seen[k] = u.SampledAt
+			fresh = fresh && (u.SampledAt.IsZero() || advances[k] >= 2)
+		}
+		return fresh
+	}
+}
+
+// pastWindow accepts a reading once every container that is also in before
+// was sampled at least window later.
+func pastWindow(before []Usage, start time.Time, window time.Duration) func([]Usage) bool {
+	base := map[[2]string]time.Time{}
+	for _, u := range before {
+		base[[2]string{u.Pod, u.Container}] = u.SampledAt
+	}
+	return func(us []Usage) bool {
+		for _, u := range us {
+			from, ok := base[[2]string{u.Pod, u.Container}]
+			if !ok {
+				continue
+			}
+			passed := u.SampledAt.Sub(from)
+			if from.IsZero() || u.SampledAt.IsZero() {
+				passed = time.Since(start)
+			}
+			if passed < window {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// pollUsage reads until ok accepts a reading. Unavailable means the platform
+// has no sample yet, which a new pod's first seconds always are.
+func pollUsage(ctx context.Context, read usageReader, poll time.Duration, ok func([]Usage) bool) ([]Usage, error) {
+	for {
+		us, err := read(ctx)
+		if err == nil && ok(us) {
+			return us, nil
+		}
+		if err != nil && status.Code(err) != codes.Unavailable {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			if err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("waiting for new container samples: %w", ctx.Err())
+		case <-time.After(poll):
+		}
+	}
 }
 
 func cores(before, after []Usage, wall time.Duration) (float64, error) {

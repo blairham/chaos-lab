@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: 2026 Blair Hamilton
+// SPDX-License-Identifier: Apache-2.0
+
+package kubetarget
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	authv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/blairham/chaos-lab/pkg/chaos"
+)
+
+func TestParsePrometheus(t *testing.T) {
+	for in, want := range map[string]*prometheus{
+		"monitoring/prometheus:9090":       {namespace: "monitoring", service: "prometheus", port: "9090"},
+		"monitoring/prometheus:web":        {namespace: "monitoring", service: "prometheus", port: "web"},
+		"http://127.0.0.1:9090":            {url: "http://127.0.0.1:9090"},
+		"https://prom.example.com/prefix/": {url: "https://prom.example.com/prefix"},
+	} {
+		if got, err := parsePrometheus(in); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%q = %+v, %v; want %+v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "prometheus:9090", "monitoring/prometheus", "a/b/c:1", "ftp://x", "http://", "/p:1", "m/:1", "m/p:"} {
+		if got, err := parsePrometheus(in); err == nil {
+			t.Errorf("%q = %+v; want an error", in, got)
+		}
+	}
+}
+
+// fakeProm answers CPU queries with cpu, memory ones with mem and the probe
+// with probe, each the result array of a matrix.
+func fakeProm(t *testing.T, probe, cpu, mem string) (srv *httptest.Server, queries *[]string) {
+	t.Helper()
+	queries = &[]string{}
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		*queries = append(*queries, q)
+		result := cpu
+		switch {
+		case r.URL.Path != "/api/v1/query":
+			w.WriteHeader(http.StatusNotFound)
+			return
+		case strings.HasPrefix(q, "topk("):
+			result = probe
+		case strings.HasPrefix(q, memorySeries):
+			result = mem
+		}
+		_, _ = w.Write(
+			[]byte(`{"status":"success","data":{"resultType":"matrix","result":[` + result + `]}}`),
+		) //nolint:errcheck // a test server
+	}))
+	t.Cleanup(srv.Close)
+	return srv, queries
+}
+
+const anySeries = `{"metric":{"container":"x"},"values":[[1700000000,"1"]]}`
+
+func promService() *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "prometheus", Namespace: "monitoring"},
+		Spec: corev1.ServiceSpec{
+			Selector: map[string]string{"app": "prom"},
+			Ports:    []corev1.ServicePort{{Name: "web", Port: 80, TargetPort: intstr.FromString("http")}},
+		},
+	}
+}
+
+func promPod(name string) *corev1.Pod {
+	p := pod(name, "monitoring", map[string]string{"app": "prom"}, corev1.PodRunning, "prometheus")
+	p.Spec.Containers[0].Ports = []corev1.ContainerPort{{Name: "http", ContainerPort: 9090}}
+	return p
+}
+
+func promEnv() *chaos.EnvironmentDescriptor {
+	e := env(map[string]*chaos.ComponentRef{"api": apiRef()})
+	e.Endpoints = map[string]string{chaos.EndpointPrometheus: "monitoring/prometheus:web"}
+	return e
+}
+
+func TestPrometheusUsage(t *testing.T) {
+	srv, queries := fakeProm(
+		t,
+		anySeries,
+		// api restarted: the old container's series is still there, and higher.
+		`{"metric":{"namespace":"app","pod":"api-a","container":"api","id":"old"},"values":[[1700000000.5,"90"],[1700000010.5,"99"]]},
+		 {"metric":{"namespace":"app","pod":"api-a","container":"api","id":"new"},"values":[[1700000020.25,"1.5"],[1700000030.25,"2.5"]]},
+		 {"metric":{"namespace":"app","pod":"api-a","container":"setup"},"values":[[1700000001,"3"]]}`,
+		`{"metric":{"namespace":"app","pod":"api-a","container":"api","id":"new"},"values":[[1700000031,"4096"]]}`,
+	)
+	a := onNode(apiPod("api-a"), "n")
+	a.Status.InitContainerStatuses = []corev1.ContainerStatus{
+		{Name: "setup", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{}}},
+	}
+	tg, _ := newFake(promEnv(), a, promService(), promPod("prom-0"))
+	fw := &fakeForwarder{addr: strings.TrimPrefix(srv.URL, "http://")}
+	tg.forward = fw.forward
+	var err error
+	if tg.usage, err = tg.usageSource(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := tg.ContainerUsage(t.Context(), &chaos.ContainerUsageReq{Component: "api"})
+	if err != nil || len(got.GetContainers()) != 1 {
+		t.Fatalf("got %v, %v; want only the running container", got.GetContainers(), err)
+	}
+	u := got.GetContainers()[0]
+	if u.GetPod() != "api-a" || u.GetContainer() != "api" || u.GetCpuSeconds() != 2.5 ||
+		u.GetMemoryBytes() != 4096 || u.GetSampledAtMs() != 1700000030250 {
+		t.Errorf("got %v; want the new container's last CPU sample, at its own time", u)
+	}
+	if !reflect.DeepEqual(fw.calls, []string{"prom-0"}) {
+		t.Errorf("forwards %v; want one, reused", fw.calls)
+	}
+	for _, q := range (*queries)[1:] {
+		if !strings.Contains(q, `namespace="app",pod=~"api-a"`) {
+			t.Errorf("query %s is not limited to the component's pods", q)
+		}
+	}
+}
+
+func TestPrometheusForwardIsReplacedWhenItsPodGoes(t *testing.T) {
+	srv, _ := fakeProm(t, anySeries, "", "")
+	tg, cs := newFake(promEnv(), promService(), promPod("prom-0"))
+	fw := &fakeForwarder{addr: strings.TrimPrefix(srv.URL, "http://")}
+	tg.forward = fw.forward
+	if _, err := tg.usageSource(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	tg.dropForward(prometheusForward)
+	fw.dead = map[string]bool{"prom-0": true}
+	if _, err := tg.promForward(t.Context()); err != nil { // cache a dead one
+		t.Fatal(err)
+	}
+	_ = cs.CoreV1().
+		Pods("monitoring").
+		Delete(t.Context(), "prom-0", metav1.DeleteOptions{})
+		//nolint:errcheck // a fake
+	_, _ = cs.CoreV1().
+		Pods("monitoring").
+		Create(t.Context(), promPod("prom-1"), metav1.CreateOptions{})
+		//nolint:errcheck // a fake
+	if _, err := tg.promQuery(t.Context(), "topk(1, x)"); err != nil {
+		t.Errorf("after the pod was replaced: %v", err)
+	}
+}
+
+// container-usage is advertised exactly when a source answers.
+func TestUsageSource(t *testing.T) {
+	good, _ := fakeProm(t, anySeries, "", "")
+	noCadvisor, _ := fakeProm(t, "", "", "")
+	kubelet := func(allowed bool) func(*Target) {
+		return func(tg *Target) {
+			tg.env.KubeletUsage = true
+			cs, ok := tg.cs.(*fake.Clientset)
+			if !ok {
+				t.Fatal("not a fake clientset")
+			}
+			cs.PrependReactor("create", "selfsubjectaccessreviews",
+				func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, &authv1.SelfSubjectAccessReview{Status: authv1.SubjectAccessReviewStatus{Allowed: allowed}}, nil
+				})
+		}
+	}
+	url := func(u string) func(*Target) {
+		return func(tg *Target) { tg.env.Endpoints = map[string]string{chaos.EndpointPrometheus: u} }
+	}
+	for name, tc := range map[string]struct {
+		setup func(*Target)
+		why   string // "" when it works
+	}{
+		"nothing configured":          {func(*Target) {}, "names no prometheus"},
+		"prometheus":                  {url(good.URL), ""},
+		"prometheus without cAdvisor": {url(noCadvisor.URL), "does not scrape"},
+		"prometheus down":             {url("http://127.0.0.1:1"), "prometheus"},
+		"prometheus malformed":        {url("prometheus"), "want <namespace>"},
+		"kubelet allowed":             {kubelet(true), ""},
+		"kubelet denied":              {kubelet(false), "nodes/proxy"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := env(nil)
+			e.CapabilityNames = append(e.CapabilityNames, chaos.CapContainerUsage) // a claim alone is not enough
+			tg, _ := newFake(e)
+			tc.setup(tg)
+			usage, err := tg.usageSource(context.Background())
+			if (tc.why == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.why)) {
+				t.Fatalf("source error %v; want %q", err, tc.why)
+			}
+			tg.usage = usage
+			info, err := tg.Info(context.Background(), &chaos.Empty{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := contains(info.GetCapabilityNames(), chaos.CapContainerUsage); got != (tc.why == "") {
+				t.Errorf("advertised: %v", got)
+			}
+		})
+	}
+}
