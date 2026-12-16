@@ -59,6 +59,7 @@ jobs:
     # hold more than its caller grants, and GitHub refuses to start the run.
     permissions:
       contents: write
+      packages: write # the homebrew bottles on ghcr.io
       id-token: write
       attestations: write
     uses: ./.github/workflows/release.yml
