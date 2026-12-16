@@ -40,6 +40,20 @@ func (hardKill) Run(ctx context.Context, t *scenario.Target) scenario.Verdict {
 func main() { scenario.Serve(hardKill{}) }
 ```
 
+A scenario can declare its whole environment instead of naming a compose file: implement `Rig()`
+with components, knobs and environment overrides, and a provider that runs compose renders it
+through `sdk/go/rig` (see `examples/scenarios/go/declared`):
+
+```go
+func (s myScenario) Rig() *scenario.RigSpec {
+	r := scenario.Rig("web", "cache")
+	scenario.WithKnob(r, "web.image", "nginx:1.27-alpine")
+	scenario.WithKnob(r, "web.depends_on", "cache:service_healthy")
+	scenario.WithKnob(r, "cache.image", "redis:7.4")
+	return scenario.WithEnv(r, "web", map[string]string{"GREETING": "hello"})
+}
+```
+
 Scenarios in other languages run through `chaos-lab-exec-scenario`, which fronts any process that serves the
 `Scenario` gRPC service on a unix socket.
 
