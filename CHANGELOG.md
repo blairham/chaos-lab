@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.0](https://github.com/blairham/chaos-lab/compare/v0.0.1...v0.1.0) (2026-12-16)
+
+
+### Added
+
+* record each run's backend and why a scenario skipped ([#19](https://github.com/blairham/chaos-lab/issues/19)) ([6c50be7](https://github.com/blairham/chaos-lab/commit/6c50be71cfb2f0e9722ad3162c3c33527cf4140c)), closes [#6](https://github.com/blairham/chaos-lab/issues/6)
+* render a scenario's declared environment into a compose project ([#23](https://github.com/blairham/chaos-lab/issues/23)) ([93a1534](https://github.com/blairham/chaos-lab/commit/93a1534bf23b9cc6533a81ef1cb46598092ff18f))
+
 ## [0.0.1](https://github.com/blairham/chaos-lab/compare/v0.0.0...v0.0.1) (2026-12-15)
 
 
