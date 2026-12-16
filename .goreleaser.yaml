@@ -105,6 +105,9 @@ homebrew_bottles:
     homepage: https://github.com/blairham/chaos-lab
     description: Run chaos scenarios against environments that providers stand up
     license: Apache-2.0
+    # Bottles live on ghcr.io, so Homebrew reads their manifests.
+    bottles:
+      github_packages: blairham/chaos-lab
     # A prerelease does not move the formula.
     skip_upload: auto
     test: |
