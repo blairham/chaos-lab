@@ -41,6 +41,7 @@ func TestContainerUsageReadsEachPodsNode(t *testing.T) {
 	tg, _ := newFake(env(map[string]*chaos.ComponentRef{"api": apiRef()}),
 		onNode(apiPod("api-a"), "a"), onNode(apiPod("api-c"), "a"), onNode(apiPod("api-b"), "b"))
 	var asked []string
+	tg.usage = tg.kubeletUsage
 	tg.nodeMetrics = func(_ context.Context, node string) ([]byte, error) {
 		asked = append(asked, node)
 		if node == "b" {
@@ -57,7 +58,7 @@ func TestContainerUsageReadsEachPodsNode(t *testing.T) {
 		t.Errorf("kubelets read: %v; want each node once", asked)
 	}
 	want := []*chaos.ContainerUsage{
-		{Pod: "api-a", Container: "api", CpuSeconds: 12.5, MemoryBytes: 20971520, SampledAtMs: 1700000012000},
+		{Pod: "api-a", Container: "api", CpuSeconds: 12.5, MemoryBytes: 20971520, SampledAtMs: 1700000010000},
 		{Pod: "api-a", Container: "sidecar", CpuSeconds: 0.25, MemoryBytes: 1024, SampledAtMs: 1700000010000},
 		{Pod: "api-c", Container: "api", CpuSeconds: 3, MemoryBytes: 4096, SampledAtMs: 1700000011000},
 	}
@@ -88,6 +89,7 @@ func TestContainerUsageReadsEachPodsNode(t *testing.T) {
 
 func TestContainerUsageFailures(t *testing.T) {
 	tg, _ := newFake(env(map[string]*chaos.ComponentRef{"api": apiRef()}), apiPod("api-a")) // not scheduled
+	tg.usage = tg.kubeletUsage
 	tg.nodeMetrics = func(context.Context, string) ([]byte, error) { return []byte(nodeA), nil }
 	if _, err := tg.ContainerUsage(
 		context.Background(),
@@ -98,6 +100,7 @@ func TestContainerUsageFailures(t *testing.T) {
 		t.Errorf("no scheduled pod: %v; want Unavailable", err)
 	}
 	tg, _ = newFake(env(map[string]*chaos.ComponentRef{"api": apiRef()}), onNode(apiPod("api-a"), "a"))
+	tg.usage = tg.kubeletUsage
 	tg.nodeMetrics = func(context.Context, string) ([]byte, error) { return nil, errors.New("forbidden: nodes/proxy") }
 	if _, err := tg.ContainerUsage(
 		context.Background(),

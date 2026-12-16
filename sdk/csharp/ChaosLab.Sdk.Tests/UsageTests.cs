@@ -36,4 +36,22 @@ public class UsageTests
         var restarted = new[] { new ContainerUsage("p", "c", 2, 0, T0.AddSeconds(20)) };
         Assert.Throws<InvalidOperationException>(() => Target.Cores(once, restarted, TimeSpan.FromSeconds(20)));
     }
+
+    /// <summary>The baseline is the second new sample: earlier ones may predate the call.</summary>
+    [Fact]
+    public async Task MeasureCoresCountsOnlyWhatFollowsTheCall()
+    {
+        var samples = new Queue<(int At, double Cpu)?>(
+            [null, (0, 5), (0, 5), (10, 5), (20, 5), (30, 15), (40, 25)]);
+        Task<IReadOnlyList<ContainerUsage>> Read()
+        {
+            var s = samples.Count > 1 ? samples.Dequeue() : samples.Peek();
+            return s is { } v
+                ? Task.FromResult<IReadOnlyList<ContainerUsage>>([new ContainerUsage("p", "c", v.Cpu, 0, T0.AddSeconds(v.At))])
+                : throw new Grpc.Core.RpcException(new Grpc.Core.Status(Grpc.Core.StatusCode.Unavailable, "no sample yet"));
+        }
+        var cores = await Target.MeasureCoresAsync(
+            Read, TimeSpan.FromSeconds(20), TimeSpan.FromMilliseconds(1), CancellationToken.None);
+        Assert.Equal(1.0, cores, 9);
+    }
 }

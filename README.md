@@ -86,6 +86,24 @@ Then `chaos-lab run -s <scenario> -provider <name>` provisions, runs and tears d
 Without a provider, `-attach` runs against something that already exists, described by flags or by
 an `-environment` YAML file.
 
+## Remote clusters
+
+chaos-lab runs on your machine or in CI and reaches the cluster through its API server, with your
+kubeconfig's credentials (on EKS, your IAM role). It installs nothing there.
+
+```sh
+chaos-lab run -s CPUStressStaysReady --set component=api \
+  -attach -context my-eks -namespace shop -component api=app=api -port api=8080 \
+  -prometheus monitoring/prometheus-server:80
+```
+
+- [docs/remote-rbac.yaml](docs/remote-rbac.yaml) is the role it needs, limited to the namespace under
+  test and Prometheus's.
+- **Container CPU and memory** come from a Prometheus already in the cluster, named with `-prometheus`.
+  Without one, scenarios that need them are skipped.
+- **Network, stress and disk faults** need Chaos Mesh already in the cluster. Without it they are
+  skipped, and HardKill deletes pods instead of killing their containers.
+
 ## Install
 
 ```sh

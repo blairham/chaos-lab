@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 
 	goplugin "github.com/hashicorp/go-plugin"
 
@@ -191,12 +192,17 @@ func isExecutable(path string) bool {
 // or a file). It cannot provision.
 type StaticProvider struct {
 	Env *chaos.EnvironmentDescriptor
+	// Detected are the capabilities the Target looks for itself. Nobody
+	// promised them here, and attaching stands nothing up, so they pass the
+	// first gate and the Target's answer decides at the second.
+	Detected []string
 }
 
-// Info names the attach provider, with the descriptor's capabilities.
+// Info names the attach provider, with the descriptor's capabilities and those
+// the Target will look for.
 func (s StaticProvider) Info(context.Context) (*chaos.ProviderInfo, error) {
 	return &chaos.ProviderInfo{
-		Name: "attach", CanAttach: true, CapabilityNames: s.Env.GetCapabilityNames(),
+		Name: "attach", CanAttach: true, CapabilityNames: slices.Concat(s.Env.GetCapabilityNames(), s.Detected),
 	}, nil
 }
 

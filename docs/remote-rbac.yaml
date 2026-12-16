@@ -1,0 +1,52 @@
+# What chaos-lab needs on a cluster you share, EKS for example. Change "shop" to
+# the namespace under test and "monitoring" to Prometheus's, then bind your own
+# user, group or EKS access entry's group in place of chaos-lab-runners.
+# It grants nothing on nodes, and nothing in any other namespace. IOChaos (disk
+# faults) is the one primitive it leaves out: that checks each node's
+# architecture first, which also takes get on nodes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: chaos-lab, namespace: shop}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, delete] # delete: HardKill without Chaos Mesh, DeletePod
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/portforward, pods/exec] # HTTP checks and PodMetric; Exec
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets] # Scale and GracefulStop
+    verbs: [get, patch]
+  - apiGroups: [chaos-mesh.org] # the faults, where Chaos Mesh is installed
+    resources: [podchaos, networkchaos, stresschaos, iochaos, dnschaos, httpchaos, timechaos]
+    verbs: [get, create, delete]
+---
+# Container CPU and memory, read from the Prometheus already there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: chaos-lab-prometheus, namespace: monitoring}
+rules:
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: chaos-lab, namespace: shop}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: chaos-lab}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: chaos-lab-runners}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: chaos-lab-prometheus, namespace: monitoring}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: chaos-lab-prometheus}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: chaos-lab-runners}]

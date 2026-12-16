@@ -7,13 +7,17 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
@@ -38,15 +42,58 @@ func kubeletResourceMetrics(cs kubernetes.Interface) nodeMetricsFunc {
 	}
 }
 
+// usageFunc reads the newest usage of pods' containers; pods are Running and
+// in one namespace.
+type usageFunc func(ctx context.Context, pods []corev1.Pod) ([]*chaos.ContainerUsage, error)
+
+// usageSource picks where ContainerUsage reads from: the environment's
+// Prometheus, else the kubelets when the environment opted in. It is nil, with
+// the reason, when there is no source that works, and then container-usage is
+// not advertised.
+func (t *Target) usageSource(ctx context.Context) (usageFunc, error) {
+	if ep := t.env.GetEndpoints()[chaos.EndpointPrometheus]; ep != "" {
+		prom, err := parsePrometheus(ep)
+		if err != nil {
+			return nil, err
+		}
+		t.prom = prom
+		// Any container's CPU will do: the environment's own pods may be too
+		// new to have been scraped.
+		series, err := t.promQuery(ctx, "topk(1, "+cpuSeries+"{container!=\"\"})[30s:5s]")
+		if err != nil {
+			return nil, err
+		}
+		if len(series) == 0 {
+			return nil, fmt.Errorf("prometheus has no %s: it does not scrape the kubelets' cAdvisor metrics", cpuSeries)
+		}
+		return t.prometheusUsage, nil
+	}
+	if !t.env.GetKubeletUsage() {
+		return nil, errors.New("the environment names no prometheus endpoint")
+	}
+	review, err := t.cs.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authv1.SelfSubjectAccessReview{
+		Spec: authv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authv1.ResourceAttributes{
+			Verb: "get", Resource: "nodes", Subresource: "proxy",
+		}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("may I read the kubelets: %w", err)
+	}
+	if !review.Status.Allowed {
+		return nil, errors.New("not allowed to get nodes/proxy, which the kubelet read needs")
+	}
+	return t.kubeletUsage, nil
+}
+
 // ContainerUsage reports the CPU seconds and working-set memory of every
-// container in the component's Running pods (or in req.pod), as the kubelet
-// measures them. They count everything in the container's cgroup, a Chaos
-// Mesh stressor included.
+// container in the component's Running pods (or in req.pod), from the
+// environment's usage source. They count everything in the container's cgroup,
+// a Chaos Mesh stressor included.
 //
 //nolint:revive // the name is the generated chaos.TargetServer method's
 func (t *Target) ContainerUsage(ctx context.Context, req *chaos.ContainerUsageReq) (*chaos.ContainerUsageReply, error) {
-	if t.nodeMetrics == nil {
-		return nil, status.Error(codes.Unimplemented, "kubetarget: no kubelet metrics reader")
+	if t.usage == nil {
+		return nil, status.Error(codes.Unimplemented, "kubetarget: the environment has no container usage source")
 	}
 	var pods []corev1.Pod
 	if name := req.GetPod(); name != "" {
@@ -62,16 +109,51 @@ func (t *Target) ContainerUsage(ctx context.Context, req *chaos.ContainerUsageRe
 		}
 		pods = all
 	}
-	byNode := map[string][]corev1.Pod{}
-	for _, p := range pods {
-		if p.Status.Phase == corev1.PodRunning && p.Spec.NodeName != "" {
-			byNode[p.Spec.NodeName] = append(byNode[p.Spec.NodeName], p)
-		}
-	}
-	if len(byNode) == 0 {
+	pods = slices.DeleteFunc(slices.Clone(pods), func(p corev1.Pod) bool {
+		return p.Status.Phase != corev1.PodRunning || p.Spec.NodeName == ""
+	})
+	if len(pods) == 0 {
 		return nil, status.Errorf(codes.Unavailable, "component %q has no Running pod", req.GetComponent())
 	}
-	out := &chaos.ContainerUsageReply{}
+	got, err := t.usage(ctx, pods)
+	if err != nil {
+		return nil, err
+	}
+	// Prometheus remembers containers that have ended, an init container say.
+	ended := endedContainers(pods)
+	got = slices.DeleteFunc(got, func(u *chaos.ContainerUsage) bool {
+		return ended[[2]string{u.GetPod(), u.GetContainer()}]
+	})
+	if len(got) == 0 {
+		// A container that just started has no sample yet; the caller polls.
+		return nil, status.Errorf(codes.Unavailable,
+			"no usage for component %q's containers yet", req.GetComponent())
+	}
+	return &chaos.ContainerUsageReply{Containers: got}, nil
+}
+
+// endedContainers are the containers of pods whose status says they are not
+// running.
+func endedContainers(pods []corev1.Pod) map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for i := range pods {
+		st := pods[i].Status
+		for _, c := range slices.Concat(st.InitContainerStatuses, st.ContainerStatuses) {
+			if c.State.Running == nil {
+				out[[2]string{pods[i].Name, c.Name}] = true
+			}
+		}
+	}
+	return out
+}
+
+// kubeletUsage reads each pod's node's kubelet.
+func (t *Target) kubeletUsage(ctx context.Context, pods []corev1.Pod) ([]*chaos.ContainerUsage, error) {
+	byNode := map[string][]corev1.Pod{}
+	for _, p := range pods {
+		byNode[p.Spec.NodeName] = append(byNode[p.Spec.NodeName], p)
+	}
+	var out []*chaos.ContainerUsage
 	for _, node := range slices.Sorted(maps.Keys(byNode)) {
 		body, err := t.nodeMetrics(ctx, node)
 		if err != nil {
@@ -81,13 +163,7 @@ func (t *Target) ContainerUsage(ctx context.Context, req *chaos.ContainerUsageRe
 		if err != nil {
 			return nil, status.Errorf(codes.Internal, "kubelet metrics of node %s: %v", node, err)
 		}
-		out.Containers = append(out.Containers, got...)
-	}
-	if len(out.GetContainers()) == 0 {
-		// A container that just started has no sample until the kubelet's next
-		// housekeeping; the caller polls.
-		return nil, status.Errorf(codes.Unavailable,
-			"the kubelet has no usage for component %q's containers yet", req.GetComponent())
+		out = append(out, got...)
 	}
 	return out, nil
 }
@@ -116,6 +192,10 @@ func containerUsage(body []byte, pods []corev1.Pod) ([]*chaos.ContainerUsage, er
 	if err := sc.Err(); err != nil {
 		return nil, err
 	}
+	return sortedUsage(found), nil
+}
+
+func sortedUsage(found map[[3]string]*chaos.ContainerUsage) []*chaos.ContainerUsage {
 	out := slices.Collect(maps.Values(found))
 	slices.SortFunc(out, func(a, b *chaos.ContainerUsage) int {
 		if c := strings.Compare(a.GetPod(), b.GetPod()); c != 0 {
@@ -123,7 +203,7 @@ func containerUsage(body []byte, pods []corev1.Pod) ([]*chaos.ContainerUsage, er
 		}
 		return strings.Compare(a.GetContainer(), b.GetContainer())
 	})
-	return out, nil
+	return out
 }
 
 // addSample records s in found when it is a CPU or memory series of a wanted
@@ -147,5 +227,9 @@ func addSample(found map[[3]string]*chaos.ContainerUsage, want map[[2]string]boo
 	} else {
 		u.MemoryBytes = s.value
 	}
-	u.SampledAtMs = max(u.GetSampledAtMs(), s.tsMs)
+	// A rate divides CPU seconds by the time between samples, so the CPU
+	// sample's time is the one to report.
+	if s.name == cpuSeries || u.GetSampledAtMs() == 0 {
+		u.SampledAtMs = s.tsMs
+	}
 }

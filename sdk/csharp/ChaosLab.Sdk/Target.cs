@@ -184,18 +184,70 @@ public sealed class Target
     }
 
     /// <summary>
-    /// The component's CPU use over <paramref name="window"/>, in cores, summed over its
-    /// containers: two readings apart, each container's CPU seconds over the time between its
-    /// own samples. A container that restarted, or is in only one reading, is left out. The
-    /// kubelet samples every few seconds, so keep the window at 15s or more.
+    /// The component's CPU use over at least <paramref name="window"/>, in cores, summed over its
+    /// containers: each container's CPU seconds over the time between its own samples. It waits for
+    /// samples taken after the call, so what the component did before does not count, and the
+    /// platform's sampling interval sets how much longer than the window it takes. A container that
+    /// restarted, or is in only one reading, is left out.
     /// </summary>
     public async Task<double> CpuCoresAsync(string component, TimeSpan window)
     {
-        var before = await ContainerUsageAsync(component);
-        var start = DateTimeOffset.UtcNow;
-        await Task.Delay(window, Cancelled);
-        var after = await ContainerUsageAsync(component);
-        return Cores(before, after, DateTimeOffset.UtcNow - start);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancelled);
+        limit.CancelAfter(window + TimeSpan.FromMinutes(5));
+        return await MeasureCoresAsync(() => ContainerUsageAsync(component), window, TimeSpan.FromSeconds(2), limit.Token);
+    }
+
+    internal static async Task<double> MeasureCoresAsync(
+        Func<Task<IReadOnlyList<ContainerUsage>>> read, TimeSpan window, TimeSpan poll, CancellationToken cancelled)
+    {
+        // The first new sample to appear may have been taken just before the call and collected
+        // after it; the second was taken after the first was collected.
+        var seen = new Dictionary<(string, string), DateTimeOffset?>();
+        var advances = new Dictionary<(string, string), int>();
+        var before = await PollUsageAsync(read, poll, cancelled, usage =>
+        {
+            var fresh = true;
+            foreach (var u in usage)
+            {
+                var k = (u.Pod, u.Container);
+                if (seen.TryGetValue(k, out var last) && u.SampledAt > last)
+                {
+                    advances[k] = advances.GetValueOrDefault(k) + 1;
+                }
+                seen[k] = u.SampledAt;
+                fresh &= u.SampledAt is null || advances.GetValueOrDefault(k) >= 2;
+            }
+            return fresh;
+        });
+        var from = before.ToDictionary(u => (u.Pod, u.Container), u => u.SampledAt);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var after = await PollUsageAsync(read, poll, cancelled, usage => usage
+            .Where(u => from.ContainsKey((u.Pod, u.Container)))
+            .All(u => (u.SampledAt - from[(u.Pod, u.Container)] ?? clock.Elapsed) >= window));
+        return Cores(before, after, clock.Elapsed);
+    }
+
+    // Unavailable means the platform has no sample yet, as in a new pod's first seconds.
+    private static async Task<IReadOnlyList<ContainerUsage>> PollUsageAsync(
+        Func<Task<IReadOnlyList<ContainerUsage>>> read, TimeSpan poll, CancellationToken cancelled,
+        Func<IReadOnlyList<ContainerUsage>, bool> ok)
+    {
+        while (true)
+        {
+            try
+            {
+                var usage = await read();
+                if (ok(usage))
+                {
+                    return usage;
+                }
+            }
+            catch (Grpc.Core.RpcException e) when (
+                e.StatusCode == Grpc.Core.StatusCode.Unavailable && !cancelled.IsCancellationRequested)
+            {
+            }
+            await Task.Delay(poll, cancelled);
+        }
     }
 
     internal static double Cores(IReadOnlyList<ContainerUsage> before, IReadOnlyList<ContainerUsage> after, TimeSpan wall)

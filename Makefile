@@ -54,7 +54,7 @@ test:
 # suite (internal/targettest), on a kind cluster of its own, created and deleted
 # here. IT_CHAOS_MESH=1 installs Chaos Mesh first (Helm; the version
 # kind-compose-provider pins), for the suite's Chaos Mesh mode. CI runs both
-# modes (integration.yml).
+# modes (integration.yml). Both have a small Prometheus, which ContainerUsage reads.
 IT_CLUSTER ?= chaos-lab-it
 IT_CHAOS_MESH ?= 0
 CHAOS_MESH_VERSION ?= 2.8.10
@@ -69,6 +69,9 @@ integration:
 			--set chaosDaemon.runtime=containerd --set chaosDaemon.socketPath=/run/containerd/containerd.sock \
 			--set dashboard.create=false || s=$$?; \
 	fi; \
+	[ $$s -ne 0 ] || { \
+		kubectl --kubeconfig $(BUILD_DIR)/it.kubeconfig apply -f internal/kubetarget/testdata/prometheus.yaml && \
+		kubectl --kubeconfig $(BUILD_DIR)/it.kubeconfig -n monitoring rollout status deploy/prometheus --timeout=3m; } || s=$$?; \
 	[ $$s -ne 0 ] || CHAOS_LAB_IT_CHAOS_MESH=$(IT_CHAOS_MESH) \
 		CHAOS_LAB_IT_KUBECONFIG=$(CURDIR)/$(BUILD_DIR)/it.kubeconfig CHAOS_LAB_IT_CONTEXT=kind-$(IT_CLUSTER) \
 		go test -tags integration -race -count=1 -run '^TestIntegration' -v ./internal/kubetarget/ || s=$$?; \

@@ -22,7 +22,7 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | `make examples-csharp` | the C# example scenarios into `bin/plugins/`, each behind the bridge with its manifest (dotnet) |
 | `make test-csharp` | the C# SDK's tests (dotnet; `csharp.yml` runs them) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
-| `make integration` | the kube Target's exec, WipePaths and conformance suite on a kind cluster it creates and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first (`integration.yml` runs both) |
+| `make integration` | the kube Target's exec, WipePaths and conformance suite on a kind cluster it creates (with a small Prometheus) and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first (`integration.yml` runs both) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
 | `make install` | `go install` both binaries |
 
@@ -108,7 +108,8 @@ A run:
 3. Gets an `EnvironmentDescriptor`: `Provision` (Teardown armed first, so a failed or interrupted
    provision is still torn down, on a context detached from the run's), or `Attach`.
 4. Builds the kube Target from the descriptor, wraps it with extension routing.
-5. **Gates again** on what the environment actually advertised.
+5. **Gates again** on what the environment actually advertised. An attached run has no promise to check
+   in step 2, so what the Target detects (`kubetarget.DetectedCaps`) is decided here.
 6. Serves Target on a socket in a `0700` dir, runs the scenario, collects the verdict.
 
 ### The provider contract (how k5 and kind-compose plug in)
@@ -206,12 +207,22 @@ port, and parses the text exposition format itself (no Prometheus dependency). A
 declares with no matching series is an empty reply; one it does not expose at all is NotFound, so a
 misspelled name never reads as zero.
 
-**ContainerUsage** (`internal/kubetarget/usage.go`, capability `container-usage`) reads each container's
-cumulative CPU seconds and working-set memory from the kubelet's `/metrics/resource`, through the API
-server's node proxy (`get` on `nodes/proxy`), so it needs nothing installed. Those figures count the
-whole cgroup, so a Chaos Mesh stressor shows up where PodMetric never could. The SDKs' `CPUCores` /
-`CpuCoresAsync` turn two readings into cores. **chaos-lab installs no Prometheus**: point-in-time reads
-cover scenarios, and the history soak runs (#9) will need is the provider's opt-in, like Chaos Mesh.
+**ContainerUsage** (`internal/kubetarget/usage.go`, `prometheus.go`, capability `container-usage`)
+reports each container's cumulative CPU seconds and working-set memory. Those figures count the whole
+cgroup, so a Chaos Mesh stressor shows up where PodMetric never could. The source is the descriptor's
+`prometheus` endpoint: `<namespace>/<service>:<port>`, reached by port-forward, or a URL. The forward
+goes through the kubelet's port, which EKS always opens to its control plane, where a Service proxy
+would need Prometheus's port opened too. It must scrape cAdvisor; range queries return the raw samples
+with their own times, so a rate does not depend on when the query ran. `kubelet_usage` opts in to reading
+the kubelets instead: that takes `get` on `nodes/proxy`, which can run commands in any pod, so it is
+never a default. **`container-usage` is advertised only when a source answered** (`usageSource`), and an
+environment's own claim of it is ignored. The SDKs' `CPUCores` / `CpuCoresAsync` wait for samples newer
+than the call. **chaos-lab installs neither Prometheus nor Chaos Mesh**: the provider does on kind, the
+owner does elsewhere.
+
+**Remote clusters.** Everything goes through the API server with the kubeconfig's credentials.
+`docs/remote-rbac.yaml` is the role it needs, and `TestIntegrationRemoteRole` runs the conformance suite
+as a user with only that role: a primitive that needs more must change both. Not yet run on EKS itself.
 
 **Not yet**: the Kafka and Redis primitives (#26, #27; the descriptor's `endpoints` are reserved for
 them), and soak runs. Port-forward has run against real kind clusters (the kind-compose-provider
@@ -231,4 +242,4 @@ ported yet; they speak this same wire.
 
 ## Documentation
 
-`README.md` is the user-facing overview; this file is the design record. There is no `docs/` yet.
+`README.md` is the user-facing overview; this file is the design record. `docs/` holds the role a remote cluster needs.

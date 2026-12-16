@@ -126,18 +126,24 @@ func (t *Target) componentForward(ctx context.Context, comp string) (string, err
 	if err != nil {
 		return "", err
 	}
+	return t.keepForward(comp, &openForward{pod: p.Name, addr: addr, stop: stop})
+}
+
+// keepForward caches f under key and returns the address to use: f's, or a
+// concurrent call's that won.
+func (t *Target) keepForward(key string, f *openForward) (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
-		stop()
+		f.stop()
 		return "", errors.New("kubetarget: closed")
 	}
-	if f, ok := t.forwards[comp]; ok { // a concurrent call won; keep one
-		stop()
-		return f.addr, nil
+	if won, ok := t.forwards[key]; ok {
+		f.stop()
+		return won.addr, nil
 	}
-	t.forwards[comp] = &openForward{pod: p.Name, addr: addr, stop: stop}
-	return addr, nil
+	t.forwards[key] = f
+	return f.addr, nil
 }
 
 func (t *Target) dropForward(comp string) {
