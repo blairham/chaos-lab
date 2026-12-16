@@ -41,7 +41,7 @@ import (
 
 // BuiltinCaps is what this Target implements on any cluster. An environment's
 // own capabilities (EnvironmentDescriptor.capability_names) are added to it.
-var BuiltinCaps = []string{chaos.CapInfraFault, chaos.CapPodScoped, chaos.CapExec}
+var BuiltinCaps = []string{chaos.CapInfraFault, chaos.CapPodScoped, chaos.CapExec, chaos.CapMetricsScrape}
 
 // defaultReadyPath is HttpReady's path when a component names none.
 const defaultReadyPath = "/ready"
