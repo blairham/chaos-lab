@@ -38,6 +38,27 @@ The bridge launches the program and sets `CHAOSLAB_SCENARIO_SOCKET`. To install 
 
 `make examples-dotnet` does this for the scenarios in `examples/scenarios/dotnet`.
 
+## When the bridge is gone
+
+The bridge stops its child when chaos-lab shuts it down, and when chaos-lab is killed (it watches
+its own parent). A bridge that is itself killed cannot, so the SDK watches too: every 250ms
+(`HostWatch.Interval`) it checks whether its parent changed or the bridge's pid, passed in
+`CHAOSLAB_HOST_PID`, is gone. The pid is what covers a manifest that runs the program through a
+wrapper such as `dotnet run`, whose child's parent is the wrapper. Once the bridge is gone, the token
+`RunAsync` got is canceled, the SDK waits for the run to return, runs the hooks registered with
+`HostWatch.OnGone`, and exits, all within `HostWatch.CleanupTimeout`:
+
+```csharp
+HostWatch.OnGone(_ =>
+{
+    File.Delete(scratch);
+    return Task.CompletedTask;
+});
+await BridgeHost.ServeAsync(new HardKill());
+```
+
+A runner served through `BridgeServer.ServeAsync` directly links its token with `HostWatch.Token`.
+
 ## Declaring an environment
 
 A scenario can declare the environment it needs instead of naming files; a provider that runs

@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	hclog "github.com/hashicorp/go-hclog"
@@ -45,6 +46,10 @@ type Manager struct {
 	stderr     io.Writer // where plugin subprocess stderr is streamed (nil = discard)
 	loaded     []*Loaded
 	extensions []*LoadedExtension
+
+	mu      sync.Mutex
+	started []*goplugin.Client // every plugin process that handshook: scenarios, extensions, providers
+	closed  bool
 }
 
 // NewManager returns a Manager that scans dir for "*-scenario" binaries. stderr, if
@@ -106,6 +111,7 @@ func (m *Manager) load(binName, path string) (*Loaded, error) {
 		client.Kill()
 		return nil, fmt.Errorf("connect: %w", err)
 	}
+	m.track(client)
 	raw, err := rpcClient.Dispense(chaos.DispenseKey)
 	if err != nil {
 		client.Kill()
@@ -136,17 +142,35 @@ func startTimeoutFor(path string) time.Duration {
 // Loaded returns all currently-loaded plugins (native + config specs).
 func (m *Manager) Loaded() []*Loaded { return m.loaded }
 
-// Close kills all plugin subprocesses. Always call on shutdown — go-plugin does
-// not reap subprocesses automatically.
+// track records a plugin process that handshook, so Close stops it. One that
+// finishes starting after Close is stopped at once.
+func (m *Manager) track(c *goplugin.Client) {
+	m.mu.Lock()
+	closed := m.closed
+	if !closed {
+		m.started = append(m.started, c)
+	}
+	m.mu.Unlock()
+	if closed {
+		c.Kill()
+	}
+}
+
+// Close stops every plugin process the manager started (scenarios, extensions
+// and providers), all at once, and returns when they are gone. Always call it
+// on shutdown: go-plugin does not reap subprocesses automatically. It is safe
+// to call more than once and from another goroutine, such as a signal handler,
+// while plugins are still loading; one still handshaking is not stopped here,
+// and exits by itself once this process is gone (sdk/go/hostwatch).
 func (m *Manager) Close() {
-	for _, l := range m.loaded {
-		if l.client != nil {
-			l.client.Kill()
-		}
+	m.mu.Lock()
+	m.closed = true
+	started := m.started
+	m.started = nil
+	m.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, c := range started {
+		wg.Go(c.Kill)
 	}
-	for _, e := range m.extensions {
-		if e.client != nil {
-			e.client.Kill()
-		}
-	}
+	wg.Wait()
 }

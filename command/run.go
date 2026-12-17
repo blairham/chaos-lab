@@ -130,6 +130,10 @@ func (c *RunCommand) Run(args []string) int {
 
 	mgr := c.manager(pluginDir(opts.PluginDir))
 	defer mgr.Close()
+	// Until the run's own handler is armed below, a signal stops the plugins
+	// started so far and exits: there is nothing to tear down yet.
+	disarm := stopPluginsOnSignal(mgr)
+	defer disarm()
 
 	provider, label, closeProvider, err := c.provider(mgr, sel, opts)
 	if err != nil {
@@ -143,8 +147,11 @@ func (c *RunCommand) Run(args []string) int {
 		return 1
 	}
 
+	// From here a signal cancels the run, which tears down what it provisioned;
+	// the deferred Close then stops the plugins.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	disarm()
 	res, runErr := host.Run(ctx, loaded, opts.Scenario, host.RunOptions{
 		Params:          params,
 		Provider:        provider,

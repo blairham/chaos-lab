@@ -39,6 +39,7 @@ func (c *ProvidersCommand) Run(args []string) int {
 	}
 	mgr := c.manager(pluginDir(opts.PluginDir))
 	defer mgr.Close()
+	defer stopPluginsOnSignal(mgr)()
 	w := tabwriter.NewWriter(c.Out, 0, 4, 2, ' ', 0)
 	//nolint:errcheck // tabwriter buffers; Flush reports write errors
 	fmt.Fprintln(

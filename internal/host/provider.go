@@ -169,6 +169,7 @@ func (m *Manager) LoadProvider(name string) (*LoadedProvider, error) {
 		client.Kill()
 		return nil, fmt.Errorf("provider %s: connect: %w", name, err)
 	}
+	m.track(client)
 	raw, err := rpcClient.Dispense(chaos.ProviderDispenseKey)
 	if err != nil {
 		client.Kill()

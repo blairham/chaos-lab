@@ -79,6 +79,7 @@ func (m *Manager) loadExtension(binName, path string) (*LoadedExtension, error) 
 		client.Kill()
 		return nil, fmt.Errorf("connect: %w", err)
 	}
+	m.track(client)
 	raw, err := rpcClient.Dispense(chaos.ExtensionDispenseKey)
 	if err != nil {
 		client.Kill()

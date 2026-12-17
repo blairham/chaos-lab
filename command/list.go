@@ -39,6 +39,7 @@ func (c *ListCommand) Run(args []string) int {
 	}
 	mgr := c.manager(pluginDir(opts.PluginDir))
 	defer mgr.Close()
+	defer stopPluginsOnSignal(mgr)()
 	loaded, err := mgr.Discover()
 	if err != nil {
 		c.UI.Error(err.Error())

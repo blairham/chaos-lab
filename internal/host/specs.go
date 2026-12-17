@@ -95,6 +95,7 @@ func (m *Manager) loadSpec(bridge string, s Spec) (*Loaded, error) {
 		client.Kill()
 		return nil, fmt.Errorf("connect: %w", err)
 	}
+	m.track(client)
 	raw, err := rpcClient.Dispense(chaos.DispenseKey)
 	if err != nil {
 		client.Kill()
