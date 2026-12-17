@@ -258,7 +258,9 @@ NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos and TimeChaos. With `com
 `target_component`) on the request, the Target writes the selectors from the descriptor, so a fault
 selects the same pods as every other primitive on any provider. Every selector is pinned to the
 environment's namespaces; one naming another namespace is refused. Wait returns on `AllInjected`;
-Revert deletes and returns once the experiment is gone (recovered). **IOChaos is refused on arm64
+Revert deletes and returns once the experiment is gone (recovered). When it is not gone in two
+minutes, the error quotes Chaos Mesh (`internal/kubetarget/chaosstuck.go`): each target's phase and last
+failed operation, and the experiment's warning events. **IOChaos is refused on arm64
 nodes** (FailedPrecondition): Chaos Mesh's arm64 chaos-daemon images, through 2.8.9, ship an x86-64
 `toda`, so the experiment would never inject and its finalizer would hold it forever.
 

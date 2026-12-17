@@ -380,20 +380,25 @@ func (t *Target) RevertChaosMesh(ctx context.Context, h *chaos.ChaosMeshHandle) 
 	if derr := res.Delete(ctx, h.GetName(), metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
 		return nil, fmt.Errorf("delete %s %s/%s: %w", h.GetKind(), h.GetNamespace(), h.GetName(), derr)
 	}
+	var last *unstructured.Unstructured
 	err = wait.PollUntilContextTimeout(ctx, t.chaosPoll, t.chaosTimeout, true, func(ctx context.Context) (bool, error) {
-		_, gerr := res.Get(ctx, h.GetName(), metav1.GetOptions{})
+		obj, gerr := res.Get(ctx, h.GetName(), metav1.GetOptions{})
 		if apierrors.IsNotFound(gerr) {
 			return true, nil
+		}
+		if gerr == nil {
+			last = obj
 		}
 		return false, gerr
 	})
 	if wait.Interrupted(err) {
 		return nil, status.Errorf(
 			codes.DeadlineExceeded,
-			"%s %s was not recovered within %s",
+			"%s %s was not recovered within %s, so its fault may still be in place: %s",
 			h.GetKind(),
 			h.GetName(),
 			t.chaosTimeout,
+			t.whyStuck(ctx, last),
 		)
 	}
 	return &chaos.Empty{}, err
