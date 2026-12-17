@@ -360,6 +360,12 @@ message PodStatus {
   // Restarts of every container in the pod, summed.
   int32 restarts = 3;
   bool ready = 4;
+  // Why a pod that is not ready is stuck, when the platform says: a
+  // container's waiting reason (CrashLoopBackOff, ImagePullBackOff) or the
+  // pod's latest warning event (FailedScheduling, or a vcluster's SyncError,
+  // which is how its host refuses a pod, over a quota or a pod security
+  // policy). Empty for a ready pod, and when nothing says.
+  string reason = 5;
 }
 
 // PodRef names ONE instance of a component (a ListPods name) for a per-instance query.

@@ -2,8 +2,8 @@ name: Integration
 
 # The kube Target against a real API server: exec (stdout, stderr, exit status,
 # stdin), WipePaths and the conformance suite (internal/targettest), on a kind
-# cluster each job creates and deletes (`make integration`), once without Chaos
-# Mesh and once with it. The unit tests fake the clientset and cannot reach the
+# cluster each job creates and deletes (`make integration`): without Chaos Mesh,
+# with it, and inside a vcluster with Chaos Mesh in the vcluster. The unit tests fake the clientset and cannot reach the
 # exec subresource.
 #
 # Its own workflow rather than a job in ci.yml: that file only calls the shared
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [plain, chaos-mesh]
+        mode: [plain, chaos-mesh, vcluster]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -59,7 +59,9 @@ jobs:
       - name: Run the integration tests
         run: |
           set -euo pipefail
-          make integration IT_CHAOS_MESH=${{ matrix.mode == 'chaos-mesh' && '1' || '0' }} 2>&1 | tee "$RUNNER_TEMP/it.log"
+          make integration \
+            IT_CHAOS_MESH=${{ matrix.mode != 'plain' && '1' || '0' }} \
+            IT_VCLUSTER=${{ matrix.mode == 'vcluster' && '1' || '0' }} 2>&1 | tee "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationExec ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationWipePaths ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationConformance ' "$RUNNER_TEMP/it.log"

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -58,7 +59,9 @@ func apiPod(name string) *corev1.Pod {
 
 func newFake(e *chaos.EnvironmentDescriptor, objs ...runtime.Object) (*Target, *fake.Clientset) {
 	cs := fake.NewClientset(objs...)
-	return newWithClient(e, cs), cs
+	tg := newWithClient(e, cs)
+	tg.usageCheck = time.Second
+	return tg, cs
 }
 
 func code(err error) codes.Code { return status.Code(err) }

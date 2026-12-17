@@ -94,17 +94,6 @@ func itEnv(
 	}
 	t.Cleanup(tg.Close)
 	ctx := t.Context()
-	if len(desc.GetEndpoints()) > 0 && tg.usage == nil {
-		// Prometheus is ready before its first scrape.
-		err = wait.PollUntilContextTimeout(ctx, time.Second, time.Minute, true, func(ctx context.Context) (bool, error) {
-			var uerr error
-			tg.usage, uerr = tg.usageSource(ctx)
-			return uerr == nil, nil
-		})
-		if err != nil {
-			t.Fatalf("Prometheus has no container metrics after a minute: %v", err)
-		}
-	}
 	if _, err := tg.cs.CoreV1().Namespaces().Create(ctx,
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
@@ -134,8 +123,32 @@ func itEnv(
 	if err != nil {
 		t.Fatalf("the pods in %s never ran: %v", ns, err)
 	}
+	// As in a run, the usage source is chosen once the environment runs, and
+	// checked against its containers.
+	if desc.GetEndpoints()[chaos.EndpointPrometheus] != "" {
+		tg.usageCheck = 30 * time.Second
+		var last error
+		// Prometheus may not have scraped yet, or not these pods.
+		err = wait.PollUntilContextTimeout(ctx, time.Second, 3*time.Minute, true, func(ctx context.Context) (bool, error) {
+			tg.usage, last = tg.usageSource(ctx)
+			return last == nil, nil
+		})
+		if err != nil {
+			t.Fatalf("Prometheus never had the environment's containers: %v", last)
+		}
+		t.Logf("container usage from Prometheus, matched by %s", tg.promMatch)
+	} else if desc.GetKubeletUsage() {
+		var uerr error
+		if tg.usage, uerr = tg.usageSource(ctx); uerr != nil {
+			t.Logf("no kubelet usage source: %v", uerr)
+		}
+	}
 	return tg, ns
 }
+
+// itVcluster is whether the suite runs inside a vcluster (make integration
+// IT_VCLUSTER=1), where the nodes' kubelets are vcluster's stand-ins.
+var itVcluster = os.Getenv("CHAOS_LAB_IT_VCLUSTER") == "1"
 
 func TestIntegrationExec(t *testing.T) {
 	tg, _ := itTarget(t)
@@ -246,7 +259,18 @@ exec httpd -f -p 8080 -h /a`
 func TestIntegrationContainerUsage(t *testing.T) {
 	t.Run("prometheus", func(t *testing.T) { checkContainerUsage(t) })
 	t.Run("kubelet", func(t *testing.T) {
-		checkContainerUsage(t, func(d *chaos.EnvironmentDescriptor) { d.Endpoints, d.KubeletUsage = nil, true })
+		kubelet := func(d *chaos.EnvironmentDescriptor) { d.Endpoints, d.KubeletUsage = nil, true }
+		if !itVcluster {
+			checkContainerUsage(t, kubelet)
+			return
+		}
+		// A vcluster's stand-in kubelet refuses the read without nodes/proxy
+		// on the host: the source is found wanting up front, not mid-scenario.
+		tg, _ := itEnv(t, map[string]*chaos.ComponentRef{"box": {Selector: map[string]string{"app": "box"}}}, oneBox, kubelet)
+		info, err := tg.Info(t.Context(), &chaos.Empty{})
+		if err != nil || contains(info.GetCapabilityNames(), chaos.CapContainerUsage) {
+			t.Errorf("kubelet read in a vcluster: %v, %v; want no container-usage", info.GetCapabilityNames(), err)
+		}
 	})
 	t.Run("none", func(t *testing.T) {
 		tg, _ := itEnv(t, map[string]*chaos.ComponentRef{"box": {Selector: map[string]string{"app": "box"}}}, oneBox,

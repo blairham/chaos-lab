@@ -1,0 +1,32 @@
+# Inside a vcluster: monitoring/prometheus relays to the host's Prometheus
+# (copied in as prometheus-host). The vcluster API cannot proxy or forward to
+# a copied host Service, which has no pod; it can to this one's, so the suite's
+# Prometheus endpoint is the same as on a plain cluster.
+apiVersion: v1
+kind: Namespace
+metadata: {name: monitoring}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus-relay, namespace: monitoring}
+spec:
+  selector: {matchLabels: {app: prometheus-relay}}
+  template:
+    metadata: {labels: {app: prometheus-relay}}
+    spec:
+      containers:
+        - name: relay
+          image: alpine/socat:1.8.0.3
+          args: ["TCP-LISTEN:9090,fork,reuseaddr", "TCP:prometheus-host.monitoring.svc:80"]
+          ports: [{name: http, containerPort: 9090}]
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 2}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus, namespace: monitoring}
+spec:
+  selector: {app: prometheus-relay}
+  ports: [{name: web, port: 80, targetPort: http}]

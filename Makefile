@@ -52,30 +52,46 @@ test:
 
 # The kube Target against a real cluster: exec, WipePaths and the conformance
 # suite (internal/targettest), on a kind cluster of its own, created and deleted
-# here. IT_CHAOS_MESH=1 installs Chaos Mesh first (Helm; the version
-# kind-compose-provider pins), for the suite's Chaos Mesh mode. CI runs both
-# modes (integration.yml). Both have a small Prometheus, which ContainerUsage reads.
+# here, with a small Prometheus, which ContainerUsage reads. IT_CHAOS_MESH=1
+# installs Chaos Mesh first (Helm; the version kind-compose-provider pins), for
+# the suite's Chaos Mesh mode. IT_VCLUSTER=1 runs the suite inside a vcluster on
+# that cluster (scripts/it-vcluster.sh), with Chaos Mesh inside it and the
+# host's Prometheus. CI runs the modes (integration.yml).
 IT_CLUSTER ?= chaos-lab-it
 IT_CHAOS_MESH ?= 0
+IT_VCLUSTER ?= 0
 CHAOS_MESH_VERSION ?= 2.8.10
+VCLUSTER_VERSION ?= 0.38.1
+IT_HOST := $(BUILD_DIR)/it.kubeconfig
+IT_VC := $(BUILD_DIR)/it-vcluster.kubeconfig
+ifeq ($(IT_VCLUSTER),1)
+IT_KUBECONFIG := $(IT_VC)
+IT_CONTEXT := vcluster-it
+IT_KIND_CONFIG := --config internal/kubetarget/testdata/kind-vcluster.yaml
+else
+IT_KUBECONFIG := $(IT_HOST)
+IT_CONTEXT := kind-$(IT_CLUSTER)
+endif
 integration:
 	@mkdir -p $(BUILD_DIR)
-	kind create cluster --name $(IT_CLUSTER) --kubeconfig $(BUILD_DIR)/it.kubeconfig --wait 2m
+	kind create cluster --name $(IT_CLUSTER) --kubeconfig $(IT_HOST) --wait 2m $(IT_KIND_CONFIG)
 	s=0; \
-	if [ "$(IT_CHAOS_MESH)" = 1 ]; then \
-		helm --kubeconfig $(BUILD_DIR)/it.kubeconfig install chaos-mesh chaos-mesh \
+	{ kubectl --kubeconfig $(IT_HOST) apply -f internal/kubetarget/testdata/prometheus.yaml && \
+		kubectl --kubeconfig $(IT_HOST) -n monitoring rollout status deploy/prometheus --timeout=3m; } || s=$$?; \
+	if [ $$s -eq 0 ] && [ "$(IT_VCLUSTER)" = 1 ]; then \
+		./scripts/it-vcluster.sh $(IT_HOST) $(IT_VC) 31443 $(VCLUSTER_VERSION) || s=$$?; \
+	fi; \
+	if [ $$s -eq 0 ] && [ "$(IT_CHAOS_MESH)" = 1 ]; then \
+		helm --kubeconfig $(IT_KUBECONFIG) --kube-context $(IT_CONTEXT) install chaos-mesh chaos-mesh \
 			--repo https://charts.chaos-mesh.org --version $(CHAOS_MESH_VERSION) \
 			-n chaos-mesh --create-namespace --wait --timeout 5m \
 			--set chaosDaemon.runtime=containerd --set chaosDaemon.socketPath=/run/containerd/containerd.sock \
-			--set dashboard.create=false || s=$$?; \
+			--set dashboard.create=false --set controllerManager.replicaCount=1 || s=$$?; \
 	fi; \
-	[ $$s -ne 0 ] || { \
-		kubectl --kubeconfig $(BUILD_DIR)/it.kubeconfig apply -f internal/kubetarget/testdata/prometheus.yaml && \
-		kubectl --kubeconfig $(BUILD_DIR)/it.kubeconfig -n monitoring rollout status deploy/prometheus --timeout=3m; } || s=$$?; \
-	[ $$s -ne 0 ] || CHAOS_LAB_IT_CHAOS_MESH=$(IT_CHAOS_MESH) \
-		CHAOS_LAB_IT_KUBECONFIG=$(CURDIR)/$(BUILD_DIR)/it.kubeconfig CHAOS_LAB_IT_CONTEXT=kind-$(IT_CLUSTER) \
+	[ $$s -ne 0 ] || CHAOS_LAB_IT_CHAOS_MESH=$(IT_CHAOS_MESH) CHAOS_LAB_IT_VCLUSTER=$(IT_VCLUSTER) \
+		CHAOS_LAB_IT_KUBECONFIG=$(CURDIR)/$(IT_KUBECONFIG) CHAOS_LAB_IT_CONTEXT=$(IT_CONTEXT) \
 		go test -tags integration -race -count=1 -run '^TestIntegration' -v ./internal/kubetarget/ || s=$$?; \
-	kind delete cluster --name $(IT_CLUSTER) --kubeconfig $(BUILD_DIR)/it.kubeconfig; exit $$s
+	kind delete cluster --name $(IT_CLUSTER) --kubeconfig $(IT_HOST); exit $$s
 
 fmt:
 	go tool gofumpt -w . 2>/dev/null || gofmt -w .

@@ -133,6 +133,10 @@ type PodStatus struct {
 	UID      string
 	Restarts int32
 	Ready    bool
+	// Reason says why a pod that is not ready is stuck, when the platform
+	// says: CrashLoopBackOff, FailedScheduling, a quota refusal. Empty from a
+	// Target that does not report it.
+	Reason string
 }
 
 // PodStatuses lists a component's pods with their UIDs and restart counts.
@@ -147,7 +151,10 @@ func (t *Target) PodStatuses(ctx context.Context, component string) ([]PodStatus
 	}
 	out := make([]PodStatus, 0, len(r.GetStatuses()))
 	for _, s := range r.GetStatuses() {
-		out = append(out, PodStatus{Name: s.GetName(), UID: s.GetUid(), Restarts: s.GetRestarts(), Ready: s.GetReady()})
+		out = append(out, PodStatus{
+			Name: s.GetName(), UID: s.GetUid(), Restarts: s.GetRestarts(), Ready: s.GetReady(),
+			Reason: s.GetReason(),
+		})
 	}
 	return out, nil
 }

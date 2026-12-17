@@ -15,6 +15,9 @@ rules:
     resources: [pods/log]
     verbs: [get]
   - apiGroups: [""]
+    resources: [events] # why a pod that is not ready is stuck
+    verbs: [list]
+  - apiGroups: [""]
     resources: [pods/portforward, pods/exec] # HTTP checks and PodMetric; Exec
     verbs: [create]
   - apiGroups: [apps]
