@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // An example C# scenario: HardKillRecovery, written against ChaosLab.Sdk. `make
-// examples-csharp` builds it and installs it in bin/plugins behind the
+// examples-dotnet` builds it and installs it in bin/plugins behind the
 // chaos-lab-exec-scenario bridge:
 //
 //   chaos-lab run -s CSharpHardKillRecovery --set component=api -provider kind-compose \

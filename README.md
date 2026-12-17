@@ -55,8 +55,8 @@ func (s myScenario) Rig() *scenario.RigSpec {
 ```
 
 Scenarios in other languages run through `chaos-lab-exec-scenario`, which fronts any process that serves the
-`Scenario` gRPC service on a unix socket. For C#, `sdk/csharp/ChaosLab.Sdk` gives the same helpers as
-the Go SDK (see its README and `examples/scenarios/csharp`, which `make examples-csharp` installs).
+`Scenario` gRPC service on a unix socket. For .NET, `sdk/dotnet/ChaosLab.Sdk` gives the same helpers as
+the Go SDK (see its README and `examples/scenarios/dotnet`, which `make examples-dotnet` installs).
 
 ## Providers
 

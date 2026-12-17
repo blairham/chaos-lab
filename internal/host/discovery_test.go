@@ -11,10 +11,10 @@ import (
 
 // A bridged plugin found in the plugin dir (it has a <binary>.json sidecar) must
 // wait as long as a config-declared bridge does; go-plugin's 60s default killed
-// a C# child still inside the bridge's own 120s cold-start window.
+// a .NET child still inside the bridge's own 120s cold-start window.
 func TestStartTimeoutFor(t *testing.T) {
 	dir := t.TempDir()
-	bridged := filepath.Join(dir, "csharp-scenario")
+	bridged := filepath.Join(dir, "dotnet-scenario")
 	native := filepath.Join(dir, "go-scenario")
 	for _, p := range []string{bridged, bridged + ".json", native} {
 		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {

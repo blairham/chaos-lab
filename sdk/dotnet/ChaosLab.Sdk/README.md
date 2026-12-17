@@ -1,6 +1,6 @@
 # ChaosLab.Sdk
 
-The C# SDK for [chaos-lab](https://github.com/blairham/chaos-lab) scenarios: the `Scenario` and
+The .NET SDK for [chaos-lab](https://github.com/blairham/chaos-lab) scenarios: the `Scenario` and
 `Target` gRPC contract and the unix-socket serving core that the `chaos-lab-exec-scenario` bridge
 talks to. A scenario implements only its own logic.
 
@@ -36,7 +36,7 @@ The bridge launches the program and sets `CHAOSLAB_SCENARIO_SOCKET`. To install 
 {"name": "hardkill", "dir": "/path/to/run/from", "command": ["dotnet", "/path/to/HardKill.dll"]}
 ```
 
-`make examples-csharp` does this for the scenarios in `examples/scenarios/csharp`.
+`make examples-dotnet` does this for the scenarios in `examples/scenarios/dotnet`.
 
 ## Declaring an environment
 

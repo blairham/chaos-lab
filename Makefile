@@ -7,7 +7,7 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev
 INSTALL_DIR ?= $(shell go env GOPATH)/bin
 LDFLAGS := -ldflags "-X github.com/blairham/chaos-lab/command.Version=$(VERSION)"
 
-.PHONY: all build examples examples-csharp install test test-csharp integration fmt vet tidy proto clean check
+.PHONY: all build examples examples-dotnet examples-csharp install test test-dotnet test-csharp integration fmt vet tidy proto clean check
 
 all: build
 
@@ -23,24 +23,28 @@ examples:
 		n=$$(basename $$d); go build -o $(PLUGIN_DIR)/$$n-scenario ./$$d || exit 1; \
 	done
 
-# The C# example scenarios (dotnet; see .tool-versions), each installed in the plugin dir
+# The .NET example scenarios (dotnet; see .tool-versions), each installed in the plugin dir
 # as a copy of the bridge plus the manifest naming the program it fronts. The manifest runs
 # `dotnet <dll>` from here rather than the native launcher, which cannot find a runtime that
 # a version manager (asdf) provides.
-CSHARP_BUILD := $(CURDIR)/$(BUILD_DIR)/csharp
-examples-csharp: build
+DOTNET_BUILD := $(CURDIR)/$(BUILD_DIR)/dotnet
+examples-dotnet: build
 	@mkdir -p $(PLUGIN_DIR)
-	@for d in examples/scenarios/csharp/*/; do \
-		n=$$(basename $$d); out=$(CSHARP_BUILD)/$$n; \
+	@for d in examples/scenarios/dotnet/*/; do \
+		n=$$(basename $$d); out=$(DOTNET_BUILD)/$$n; \
 		dotnet build -c Release -o $$out $$d || exit 1; \
 		cp $(BUILD_DIR)/chaos-lab-exec-scenario $(PLUGIN_DIR)/csharp-$$n-scenario; \
 		printf '{"name":"csharp-%s","dir":"%s","command":["dotnet","%s"]}\n' \
 			$$n $(CURDIR) $$out/csharp-$$n-scenario.dll > $(PLUGIN_DIR)/csharp-$$n-scenario.json; \
 	done
 
-# The C# SDK's tests (dotnet).
-test-csharp:
-	dotnet test sdk/csharp/ChaosLab.Sdk.Tests
+# The .NET SDK's tests (dotnet).
+test-dotnet:
+	dotnet test sdk/dotnet/ChaosLab.Sdk.Tests
+
+# The names these targets had when the SDK was called the C# SDK.
+examples-csharp: examples-dotnet
+test-csharp: test-dotnet
 
 install:
 	GOBIN=$(INSTALL_DIR) go install $(LDFLAGS) ./cmd/chaos-lab

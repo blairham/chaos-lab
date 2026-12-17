@@ -19,7 +19,7 @@ builds:
     ldflags:
       - -s -w
       - -X github.com/blairham/chaos-lab/command.Version={{.Version}}
-  # The bridge that lets a non-Go scenario (Node, Python, C#) run as a plugin.
+  # The bridge that lets a non-Go scenario (Node, Python, .NET) run as a plugin.
   - id: chaos-lab-exec-scenario
     binary: chaos-lab-exec-scenario
     main: ./cmd/chaos-lab-exec-scenario
