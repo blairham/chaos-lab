@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command chaos-lab-exec-scenario is a generic go-plugin bridge that lets a NON-Go process
-// (C#, Node, Python) act as a chaos-lab scenario plugin.
+// (.NET, Node, Python) act as a chaos-lab scenario plugin.
 //
 // The host discovers and drives this binary over hashicorp/go-plugin exactly like
 // a native Go plugin. The bridge launches the external process described by its
@@ -179,7 +179,7 @@ func childEnv(environ []string, sock string, extra map[string]string) []string {
 var errChildExited = errors.New("scenario child exited before it was ready")
 
 // childReadyTimeout bounds the wait for the child to bind + serve. Generous because a
-// non-Go child (e.g. the C# bridge) can have a slow cold start: first-run JIT plus
+// non-Go child (e.g. a .NET scenario) can have a slow cold start: first-run JIT plus
 // assembly load, worse when the box is under heavy build load. The host's
 // bridgeStartTimeout (internal/plugin/specs.go) must exceed it.
 const childReadyTimeout = 120 * time.Second

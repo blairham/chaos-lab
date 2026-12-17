@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\sdk\csharp\ChaosLab.Sdk\ChaosLab.Sdk.csproj" />
+    <ProjectReference Include="..\..\..\..\sdk\dotnet\ChaosLab.Sdk\ChaosLab.Sdk.csproj" />
   </ItemGroup>
 
 </Project>

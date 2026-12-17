@@ -149,7 +149,7 @@ func (v Verdict) toProto() *chaos.Verdict {
 // Child mode: when CHAOSLAB_SCENARIO_SOCKET is set — the chaos-lab-exec-scenario bridge
 // launched this process from a manifest's command — the
 // Scenario service is served as plain gRPC on that unix socket instead (the same
-// child contract the Node/Python/C# SDKs implement). This lets a repo declare a
+// child contract the Node/Python/.NET SDKs implement). This lets a repo declare a
 // Go scenario as `command: ["go", "run", …]` (always built fresh from source,
 // with no pre-placed *-scenario binary.
 func Serve(scenarios ...Scenario) {
@@ -228,7 +228,7 @@ func (s *server) Describe(_ context.Context, req *chaos.DescribeRequest) (*chaos
 // lifted. It is a local, trusted unix socket to the chaos-lab host, and one LogLinesSince
 // reply from a busy component legitimately exceeds 4MB; at the default it surfaced
 // as ResourceExhausted mid-scenario, failing drills on harness plumbing rather than
-// on their assertions (the C# SDK lifted it first).
+// on their assertions (the .NET SDK lifted it first).
 func dialTarget(endpoint string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(endpoint,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),

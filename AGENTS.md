@@ -19,8 +19,8 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | --- | --- |
 | `make build` | `build/chaos-lab` and `build/chaos-lab-exec-scenario` |
 | `make examples` | every Go example scenario into `bin/plugins/` (the default plugin dir) |
-| `make examples-csharp` | the C# example scenarios into `bin/plugins/`, each behind the bridge with its manifest (dotnet) |
-| `make test-csharp` | the C# SDK's tests (dotnet; `csharp.yml` runs them) |
+| `make examples-dotnet` | the .NET example scenarios into `bin/plugins/`, each behind the bridge with its manifest (dotnet; `examples-csharp` is an alias) |
+| `make test-dotnet` | the .NET SDK's tests (dotnet; `dotnet.yml` runs them; `test-csharp` is an alias) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
 | `make integration` | the kube Target's exec, WipePaths, conformance suite and Kafka and Redis primitives on a kind cluster it creates (with a small Prometheus) and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first; `IT_VCLUSTER=1` runs it inside a vcluster on that cluster (`integration.yml` runs all three) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
@@ -42,7 +42,7 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 ## Project Structure
 
 - `cmd/chaos-lab/` — `main`, one line.
-- `cmd/chaos-lab-exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, C#) as a go-plugin
+- `cmd/chaos-lab-exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, .NET) as a go-plugin
   plugin; the child speaks plain gRPC on a unix socket.
 - `command/` — the CLI: one type and file per command (`list`, `run`, `modes`, `providers`,
   `history`, `version`), `hashicorp/cli` + `jessevdk/go-flags`. `config.go` reads the config file
@@ -69,9 +69,9 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
   capabilities, and the run's `mode` when it was started with one. Older records have only `target`;
   new fields are `omitempty` and never renamed.
 - `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
-- `sdk/csharp/ChaosLab.Sdk/` — C# SDK for scenario authors (`IScenario`, `Target`,
+- `sdk/dotnet/ChaosLab.Sdk/` — .NET SDK for scenario authors (`IScenario`, `Target`,
   `BridgeHost`), served to the bridge over its unix socket; `ChaosLab.Sdk.Tests/` beside it.
-- `examples/scenarios/go/`, `examples/scenarios/csharp/` — example scenarios.
+- `examples/scenarios/go/`, `examples/scenarios/dotnet/` — example scenarios.
 - `examples/chaos-lab.yaml` — an example config with three modes (`TestExampleConfigParses` keeps it valid).
 
 ## Code Conventions
@@ -88,7 +88,7 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 ## CI/CD
 
 - `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test on Ubuntu and macOS,
-  Fuzz); its checks report as `CI / <job>`. `csharp.yml` builds and tests the C# SDK and examples
+  Fuzz); its checks report as `CI / <job>`. `dotnet.yml` builds and tests the .NET SDK and examples
   when they, `chaos.proto` or `caps.go` change; it is not a required check. `integration.yml` runs `make integration` on every pull
   request, push to `main` and weekly; it is not a required check. `pr-title.yml` requires a Conventional Commit title.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
@@ -313,7 +313,7 @@ wiring the kind-aws stand-ins is a later phase). Port-forward has run against re
 e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
 build tag `integration`, run by `make integration` and `integration.yml`).
 
-SDKs: Go (scenario and provider) and C# (scenario, `sdk/csharp/ChaosLab.Sdk`). The C# SDK's
+SDKs: Go (scenario and provider) and .NET (scenario, `sdk/dotnet/ChaosLab.Sdk`). The .NET SDK's
 helpers mirror the Go SDK's, including the component-scoped Chaos Mesh faults and the Kafka and
 Redis primitives (`ConsumeKafkaSince`, `KafkaBootstrap`, the `Redis` capability), and its tests read
 `caps.go`, so its capability constants cannot drift. The Node and Python scenario SDKs are not

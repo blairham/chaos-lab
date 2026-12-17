@@ -14,7 +14,7 @@
   <!-- NuGet metadata, for a local `dotnet pack`. Nothing publishes it yet. -->
   <PropertyGroup>
     <PackageId>ChaosLab.Sdk</PackageId>
-    <Description>C# SDK for chaos-lab scenarios: the Scenario and Target gRPC contract and the unix-socket serving core the chaos-lab-exec-scenario bridge talks to.</Description>
+    <Description>.NET SDK for chaos-lab scenarios: the Scenario and Target gRPC contract and the unix-socket serving core the chaos-lab-exec-scenario bridge talks to.</Description>
     <Authors>Blair Hamilton</Authors>
     <PackageProjectUrl>https://github.com/blairham/chaos-lab</PackageProjectUrl>
     <RepositoryUrl>https://github.com/blairham/chaos-lab</RepositoryUrl>
