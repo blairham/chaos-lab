@@ -26,8 +26,8 @@ import (
 
 func TestParsePrometheus(t *testing.T) {
 	for in, want := range map[string]*prometheus{
-		"monitoring/prometheus:9090":       {namespace: "monitoring", service: "prometheus", port: "9090"},
-		"monitoring/prometheus:web":        {namespace: "monitoring", service: "prometheus", port: "web"},
+		"monitoring/prometheus:9090":       {svc: serviceAddr{namespace: "monitoring", service: "prometheus", port: "9090"}},
+		"monitoring/prometheus:web":        {svc: serviceAddr{namespace: "monitoring", service: "prometheus", port: "web"}},
 		"http://127.0.0.1:9090":            {url: "http://127.0.0.1:9090"},
 		"https://prom.example.com/prefix/": {url: "https://prom.example.com/prefix"},
 	} {

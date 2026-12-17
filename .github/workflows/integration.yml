@@ -1,7 +1,8 @@
 name: Integration
 
 # The kube Target against a real API server: exec (stdout, stderr, exit status,
-# stdin), WipePaths and the conformance suite (internal/targettest), on a kind
+# stdin), WipePaths, the conformance suite (internal/targettest), and the Kafka
+# and Redis primitives against a real broker and server, on a kind
 # cluster each job creates and deletes (`make integration`): without Chaos Mesh,
 # with it, and inside a vcluster with Chaos Mesh in the vcluster. The unit tests fake the clientset and cannot reach the
 # exec subresource.
@@ -68,3 +69,5 @@ jobs:
           grep -q '^--- PASS: TestIntegrationPodMetric ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationContainerUsage ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationRemoteRole ' "$RUNNER_TEMP/it.log"
+          grep -q '^--- PASS: TestIntegrationRedis ' "$RUNNER_TEMP/it.log"
+          grep -q '^--- PASS: TestIntegrationKafka ' "$RUNNER_TEMP/it.log"

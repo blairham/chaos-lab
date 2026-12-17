@@ -52,6 +52,9 @@ const (
 	Exec          = chaos.CapExec
 	// ContainerUsage: Target.ContainerUsage.
 	ContainerUsage = chaos.CapContainerUsage
+	// Redis: Target.RedisSet, RedisSAdd and RedisScan. Kafka's primitives
+	// go by KafkaAdmin.
+	Redis = chaos.CapRedis
 )
 
 // Scenario is the contract a chaos scenario implements.

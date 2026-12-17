@@ -377,6 +377,36 @@ public sealed class Target
         await _client.DeleteTopicsAsync(req, cancellationToken: Cancelled);
     }
 
+    /// <summary>
+    /// Whether a record timestamped at or after <paramref name="since"/>, whose value contains
+    /// <paramref name="substr"/> ("" matches any), arrives on the topic within the timeout. Records
+    /// already on the topic count. False after the timeout is an answer, not an error.
+    /// </summary>
+    public async Task<bool> ConsumeKafkaSinceAsync(string topic, DateTimeOffset since, string substr, TimeSpan timeout) =>
+        (await _client.ConsumeKafkaSinceAsync(ConsumeRequest(topic, since, substr, timeout), cancellationToken: Cancelled)).Value;
+
+    /// <summary>
+    /// The request ConsumeKafkaSinceAsync sends. The timeout must be at least a millisecond: the
+    /// wire's zero means the host's default, which a scenario should not depend on.
+    /// </summary>
+    internal static Chaoslab.KafkaConsumeReq ConsumeRequest(string topic, DateTimeOffset since, string substr, TimeSpan timeout)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.FromMilliseconds(1));
+        return new Chaoslab.KafkaConsumeReq
+        {
+            Topic = topic, SinceUnixNanos = UnixNanos(since), Substr = substr, TimeoutMs = (long)timeout.TotalMilliseconds,
+        };
+    }
+
+    /// <summary>
+    /// Bootstrap servers this machine reaches, for a scenario that drives its own Kafka client.
+    /// Against an in-cluster broker they are local port-forwards, and a client that follows the
+    /// metadata to the brokers' advertised names cannot reach them. TLS and SASL settings are not
+    /// included.
+    /// </summary>
+    public async Task<string> KafkaBootstrapAsync() =>
+        (await _client.KafkaBootstrapAsync(new Chaoslab.Empty(), cancellationToken: Cancelled)).Value;
+
     /// <summary>Routes a named operation to a loaded extension; the payload is opaque end to end.</summary>
     public async Task<byte[]> ExtAsync(string op, byte[] payload)
     {

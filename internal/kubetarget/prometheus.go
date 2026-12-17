@@ -20,9 +20,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
@@ -40,10 +37,8 @@ const prometheusForward = "\x00prometheus"
 // its pods (so the runner needs rights only in that namespace, and no network
 // path from the API server to the pod's port).
 type prometheus struct {
-	url       string
-	namespace string
-	service   string
-	port      string // the Service's port, a number or a name
+	url string
+	svc serviceAddr
 }
 
 // parsePrometheus parses the descriptor's "prometheus" endpoint:
@@ -56,12 +51,11 @@ func parsePrometheus(s string) (*prometheus, error) {
 		}
 		return &prometheus{url: strings.TrimSuffix(s, "/")}, nil
 	}
-	ns, rest, ok := strings.Cut(s, "/")
-	svc, port, ok2 := strings.Cut(rest, ":")
-	if !ok || !ok2 || ns == "" || svc == "" || port == "" || strings.ContainsAny(rest, "/ ") {
+	a, ok := parseServiceAddr(s)
+	if !ok {
 		return nil, fmt.Errorf("prometheus endpoint %q: want <namespace>/<service>:<port> or an http(s) URL", s)
 	}
-	return &prometheus{namespace: ns, service: svc, port: port}, nil
+	return &prometheus{svc: a}, nil
 }
 
 // promSeries is one series of a range-vector result.
@@ -151,71 +145,11 @@ func httpGet(ctx context.Context, u string) ([]byte, error) {
 	return body, nil
 }
 
-// promForward is the cached port-forward to a Running pod behind the
-// Prometheus Service.
+// promForward is the forward to a Running pod behind the Prometheus Service.
 func (t *Target) promForward(ctx context.Context) (string, error) {
-	t.mu.Lock()
-	f, ok := t.forwards[prometheusForward]
-	t.mu.Unlock()
-	if ok {
-		return f.addr, nil
-	}
-	p := t.prom
-	svc, err := t.cs.CoreV1().Services(p.namespace).Get(ctx, p.service, metav1.GetOptions{})
-	if err != nil {
-		return "", status.Errorf(codes.Unavailable, "prometheus service: %v", err)
-	}
-	if len(svc.Spec.Selector) == 0 {
-		return "", status.Errorf(codes.FailedPrecondition, "prometheus service %s/%s selects no pods", p.namespace, p.service)
-	}
-	pods, err := t.cs.CoreV1().Pods(p.namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: labels.SelectorFromSet(svc.Spec.Selector).String(),
+	return t.liveForward(ctx, prometheusForward, func(ctx context.Context) (podTarget, error) {
+		return t.serviceTarget(ctx, t.prom.svc)
 	})
-	if err != nil {
-		return "", status.Errorf(codes.Unavailable, "prometheus pods: %v", err)
-	}
-	pod := runningPod(pods.Items)
-	if pod == nil {
-		return "", status.Errorf(codes.Unavailable, "prometheus service %s/%s has no Running pod", p.namespace, p.service)
-	}
-	port, err := podPort(svc, pod, p.port)
-	if err != nil {
-		return "", err
-	}
-	addr, stop, err := t.openForward(ctx, p.namespace, pod.Name, port)
-	if err != nil {
-		return "", err
-	}
-	return t.keepForward(prometheusForward, &openForward{pod: pod.Name, addr: addr, stop: stop})
-}
-
-// podPort resolves a Service's port (by number or name) to the pod's.
-func podPort(svc *corev1.Service, pod *corev1.Pod, port string) (int, error) {
-	for _, sp := range svc.Spec.Ports {
-		if sp.Name != port && strconv.Itoa(int(sp.Port)) != port {
-			continue
-		}
-		if sp.TargetPort.Type == intstr.Int {
-			if sp.TargetPort.IntVal == 0 {
-				return int(sp.Port), nil
-			}
-			return int(sp.TargetPort.IntVal), nil
-		}
-		for _, c := range pod.Spec.Containers {
-			for _, cp := range c.Ports {
-				if cp.Name == sp.TargetPort.StrVal {
-					return int(cp.ContainerPort), nil
-				}
-			}
-		}
-	}
-	return 0, status.Errorf(
-		codes.FailedPrecondition,
-		"prometheus service %s/%s: no port %s",
-		svc.Namespace,
-		svc.Name,
-		port,
-	)
 }
 
 // How a Prometheus's cAdvisor series name their container, best first. The

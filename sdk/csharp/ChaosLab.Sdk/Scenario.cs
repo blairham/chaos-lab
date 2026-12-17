@@ -119,6 +119,9 @@ public static class Capability
     /// <summary>Read a container's CPU and memory as the platform measures them.</summary>
     public const string ContainerUsage = "container-usage";
 
+    /// <summary>Read and write the environment's Redis. Kafka's primitives go by <see cref="KafkaAdmin"/>.</summary>
+    public const string Redis = "redis";
+
     // The deprecated enum onto the canonical names: the C# twin of caps.go's capabilityNames.
     private static readonly IReadOnlyDictionary<Chaoslab.Capability, string> LegacyNames =
         new Dictionary<Chaoslab.Capability, string>

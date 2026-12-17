@@ -31,7 +31,7 @@ import (
 func env(components map[string]*chaos.ComponentRef) *chaos.EnvironmentDescriptor {
 	return &chaos.EnvironmentDescriptor{
 		KubeContext: "kind-test", Namespace: "app", Label: "test-env",
-		Components: components, CapabilityNames: []string{"kafka-admin"},
+		Components: components, CapabilityNames: []string{"custom-cap", chaos.CapKafkaAdmin},
 	}
 }
 
@@ -130,10 +130,14 @@ func TestInfoAdvertisesBuiltinAndEnvironmentCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := chaos.TargetCapabilityNames(ti)
-	for _, want := range append(append([]string(nil), BuiltinCaps...), "kafka-admin") {
+	for _, want := range append(append([]string(nil), BuiltinCaps...), "custom-cap") {
 		if !contains(got, want) {
 			t.Errorf("capabilities %v lack %q", got, want)
 		}
+	}
+	// The environment claims kafka-admin, but no broker answered.
+	if contains(got, chaos.CapKafkaAdmin) {
+		t.Errorf("capabilities %v offer kafka-admin with no broker", got)
 	}
 	if ti.GetLabel() != "test-env" {
 		t.Errorf("label = %q, want test-env", ti.GetLabel())

@@ -136,6 +136,11 @@ chaos-lab run -s CPUStressStaysReady --set component=api \
   Without one, or one that has none of the environment's containers, scenarios that need them are
   skipped. Inside a vcluster, use the host's Prometheus through a relay pod in the vcluster
   ([an example](internal/kubetarget/testdata/prometheus-relay.yaml)).
+- **Kafka and Redis** are whatever the environment names: `-endpoint kafka=<servers>` and
+  `-endpoint redis=<host:port>` (Amazon MSK and ElastiCache, or stand-ins at the same names), or
+  `<namespace>/<service>:<port>` for one in the cluster, reached by port-forward. TLS and credentials
+  are endpoint keys beside them (`kafka.tls`, `kafka.username`, `redis.password`, ...; listed in
+  [AGENTS.md](AGENTS.md)). Scenarios that need one are skipped when it does not answer.
 - **Network, stress and disk faults** need Chaos Mesh already in the cluster. Without it they are
   skipped, and HardKill deletes pods instead of killing their containers.
 

@@ -22,7 +22,7 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | `make examples-csharp` | the C# example scenarios into `bin/plugins/`, each behind the bridge with its manifest (dotnet) |
 | `make test-csharp` | the C# SDK's tests (dotnet; `csharp.yml` runs them) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
-| `make integration` | the kube Target's exec, WipePaths and conformance suite on a kind cluster it creates (with a small Prometheus) and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first; `IT_VCLUSTER=1` runs it inside a vcluster on that cluster (`integration.yml` runs all three) |
+| `make integration` | the kube Target's exec, WipePaths, conformance suite and Kafka and Redis primitives on a kind cluster it creates (with a small Prometheus) and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first; `IT_VCLUSTER=1` runs it inside a vcluster on that cluster (`integration.yml` runs all three) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
 | `make install` | `go install` both binaries |
 
@@ -198,7 +198,9 @@ or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
 ## What is implemented
 
 Target primitives (`internal/kubetarget`): Info, ListPods, HardKill, DeletePod, PodReady,
-GracefulStop, Scale, LogLinesSince, WaitForCrashLoop, HttpReady, HttpRequest, Exec, WipePaths.
+GracefulStop, Scale, LogLinesSince, WaitForCrashLoop, HttpReady, HttpRequest, Exec, WipePaths,
+ProduceKafka, CreateTopics, DeleteTopics, ConsumeKafkaSince, KafkaBootstrap, RedisSet, RedisSAdd,
+RedisScan.
 
 **HardKill and Chaos Mesh.** The Target detects Chaos Mesh by discovery (`podchaos` in
 `chaos-mesh.org/v1alpha1`) **and** an available `chaos-controller-manager` Deployment (found by the
@@ -251,6 +253,53 @@ runs on. The SDKs' `CPUCores` / `CpuCoresAsync` wait for samples newer
 than the call. **chaos-lab installs neither Prometheus nor Chaos Mesh**: the provider does on kind, the
 owner does elsewhere.
 
+**Endpoints** (`endpoint.go`). An address in the descriptor's `endpoints` is either one this host
+dials as it is (host:port; for Prometheus a URL) or a Service in the cluster, `<namespace>/<service>:<port>`
+(the port by number or name), reached by a port-forward to one of its Running pods. One resolver serves
+Prometheus, Kafka and Redis. A cached forward is checked before each use against its pod (same UID, still
+Running), because a TCP client dialing a dead forward still connects to its local listener. A forward
+can also end while its pod lives (client-go's forwarder stops for good after one failed connection, such
+as a broker not yet listening), and then its local port refuses: a refused dial replaces it once.
+
+**Kafka and Redis** (`kafka.go`, `redis.go`, franz-go and go-redis; capabilities `kafka-admin` and
+`redis`). The addresses are `endpoints["kafka"]` (comma-separated bootstrap servers) and
+`endpoints["redis"]`. In AWS they are MSK and ElastiCache; locally, stand-ins at the same names; the
+primitives do not care which. Settings are keys beside them in the same map, and an unknown key under
+either prefix is an error, so a typo is never a silent plaintext client:
+
+| key (`kafka.` or `redis.`) | meaning |
+| --- | --- |
+| `tls` | `true`: dial TLS. Any `tls_*` key turns it on too. |
+| `tls_server_name` | the name certificates are checked against; default the dialed host (a broker's advertised name; `<service>.<namespace>.svc` for an in-cluster Redis), never the forward's 127.0.0.1 |
+| `tls_ca` | a PEM bundle, inline or a file path; default the system roots |
+| `tls_insecure_skip_verify` | `true`: no certificate check (self-signed stand-ins) |
+| `username`, `password` | Redis: the ACL user and AUTH token. Kafka: SASL credentials. |
+| `sasl_mechanism` (kafka only) | `SCRAM-SHA-512` (default, MSK's), `SCRAM-SHA-256` or `PLAIN` |
+
+Not supported: MSK IAM auth, and Redis cluster mode (several shards behind a configuration endpoint).
+**Each capability is advertised only when its endpoint answered** when the Target started (Redis PING;
+for Kafka, API versions from *every* broker the metadata names), within `brokerCheck`, and an
+environment's own claim of either is ignored. A primitive without its endpoint is FailedPrecondition
+with the reason; a broker or server refusing (unknown topic, WRONGTYPE) is FailedPrecondition, an
+unreachable one Unavailable. ConsumeKafkaSince reads every partition from `since`'s offsets with no
+consumer group, so it commits nothing and leaves no group behind; it compares timestamps in
+milliseconds, Kafka's grain. RedisScan walks SCAN, never KEYS.
+
+**The Kafka port-forward trap.** A Kafka client dials the bootstrap server only for metadata, then each
+broker at the address it advertises, which inside a cluster is a name like
+`kafka-0.kafka-headless.<ns>.svc.cluster.local` that does not resolve on the machine running chaos-lab.
+With an in-cluster bootstrap, the Target's dialer resolves every advertised address through the API
+server and forwards to it: a pod IP (in the bootstrap's namespace), `<pod>.<service>.<ns>.svc[.cluster.local]`,
+`<service>.<ns>[.svc...]`, `<service>`, or `<pod>.<service>`. Anything else (`localhost`, an external
+name) is reported, with the address, as the reason `kafka-admin` is not offered. With a direct bootstrap
+the advertised names are dialed as they are. **KafkaBootstrap** returns, for an in-cluster bootstrap,
+local forwards of the seeds: a scenario's own client reaches the bootstrap through them but not brokers
+by their advertised names, and it gets no TLS or SASL settings.
+
+Example scenarios `RedisRoundTrip` and `KafkaRoundTrip` exercise them end to end;
+`TestIntegrationRedis` (a server replaced mid-test, reached again through a new forward) and
+`TestIntegrationKafka` (a StatefulSet broker advertising its pod's DNS name) run them on kind in CI.
+
 **Remote clusters.** Everything goes through the API server with the kubeconfig's credentials.
 `docs/remote-rbac.yaml` is the role it needs, and `TestIntegrationRemoteRole` runs the conformance suite
 as a user with only that role: a primitive that needs more must change both. Not yet run on EKS itself.
@@ -259,13 +308,14 @@ waiting reason, else its latest warning event. A vcluster refuses a pod its host
 pod security) only through a `SyncError` event, with the pod Pending forever, so this is the only place
 that refusal surfaces.
 
-**Not yet**: the Kafka and Redis primitives (#26, #27; the descriptor's `endpoints` are reserved for
-them), and soak runs. Port-forward has run against real kind clusters (the kind-compose-provider
+**Not yet**: soak runs, and providers handing over Kafka and Redis endpoints (kind-compose-provider
+wiring the kind-aws stand-ins is a later phase). Port-forward has run against real kind clusters (the kind-compose-provider
 e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
 build tag `integration`, run by `make integration` and `integration.yml`).
 
 SDKs: Go (scenario and provider) and C# (scenario, `sdk/csharp/ChaosLab.Sdk`). The C# SDK's
-helpers mirror the Go SDK's, including the component-scoped Chaos Mesh faults, and its tests read
+helpers mirror the Go SDK's, including the component-scoped Chaos Mesh faults and the Kafka and
+Redis primitives (`ConsumeKafkaSince`, `KafkaBootstrap`, the `Redis` capability), and its tests read
 `caps.go`, so its capability constants cannot drift. The Node and Python scenario SDKs are not
 ported yet; they speak this same wire.
 

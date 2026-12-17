@@ -27,7 +27,9 @@ rules:
     resources: [podchaos, networkchaos, stresschaos, iochaos, dnschaos, httpchaos, timechaos]
     verbs: [get, create, delete]
 ---
-# Container CPU and memory, read from the Prometheus already there.
+# Container CPU and memory, read from the Prometheus already there. The same
+# role, in their namespaces, covers a Kafka or Redis endpoint given as
+# <namespace>/<service>:<port>; a direct host:port needs nothing here.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: chaos-lab-prometheus, namespace: monitoring}
