@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/blairham/chaos-lab/compare/v0.4.0...v0.5.0) (2026-12-17)
+
+
+### Added
+
+* map advertised Kafka broker names to in-cluster Services (kafka.broker_map) ([#56](https://github.com/blairham/chaos-lab/issues/56)) ([a118bbe](https://github.com/blairham/chaos-lab/commit/a118bbe5ac574061c6152dce44eb4267f4a9dc37)), closes [#55](https://github.com/blairham/chaos-lab/issues/55)
+
+
+### Fixed
+
+* retry the Prometheus probe, and say why container-usage is missing ([#47](https://github.com/blairham/chaos-lab/issues/47)) ([233c4f0](https://github.com/blairham/chaos-lab/commit/233c4f012496f59340a78c8987f2850808eb3271)), closes [#42](https://github.com/blairham/chaos-lab/issues/42)
+
 ## [0.4.0](https://github.com/blairham/chaos-lab/compare/v0.3.0...v0.4.0) (2026-12-17)
 
 
