@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/blairham/chaos-lab/compare/v0.5.0...v0.6.0) (2026-12-17)
+
+
+### Added
+
+* plugins exit when their host is killed ([#59](https://github.com/blairham/chaos-lab/issues/59)) ([dea9c55](https://github.com/blairham/chaos-lab/commit/dea9c55a70a31fbb606a11aff19225292ed217ab)), closes [#58](https://github.com/blairham/chaos-lab/issues/58)
+
 ## [0.5.0](https://github.com/blairham/chaos-lab/compare/v0.4.0...v0.5.0) (2026-12-17)
 
 
