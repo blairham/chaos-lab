@@ -4,7 +4,7 @@
 // Package kubetarget implements the chaos-lab Target service against plain
 // Kubernetes, from an EnvironmentDescriptor alone.
 //
-// Whoever stood the environment up (k5, kind-compose, a person with kubectl)
+// Whoever stood the environment up (kind-compose, a person with kubectl)
 // tells the host only where it is: a kube context, a namespace, and for each
 // component the label selector of its pods, the workload that owns them and
 // the port it serves. Every primitive here is built from that, so the Target

@@ -12,7 +12,7 @@ syntax = "proto3";
 //              Per-language SDKs compose these primitives into typed helpers;
 //              no domain nouns appear here.
 //   Environment — host -> provider. Stands up (or describes) the environment a
-//              scenario runs against: k5, kind-compose, or anything else that
+//              scenario runs against: kind-compose, or anything else that
 //              can hand back a kube context, a namespace and a component map.
 package chaoslab;
 
@@ -214,7 +214,7 @@ enum Capability {
 // The values cannot be renumbered (every compiled plugin would flip meaning), so
 // an unset status is detected with Verdict.status_set instead — see Verdict.
 // A value outside this enum is an UNKNOWN status: the host records it as-is and
-// `k5 run` exits non-zero for it, like FAIL.
+// the host exits non-zero for it, like FAIL.
 enum Status {
   STATUS_PASS = 0;
   STATUS_FAIL = 1;
@@ -255,7 +255,7 @@ message ScenarioInfo {
   // Free-form capability strings this scenario requires (core-reserved names
   // like "infra-fault"/"chaos-mesh", or extension-minted like "kv-probe").
   repeated string required_caps = 5;
-  // Declarative alternative to rig: environment files (a k5 stack, a compose
+  // Declarative alternative to rig: environment files (a stack file, a compose
   // file, ...) passed to the provider as-is. The host never reads them; relative
   // paths are resolved against the run's working directory before they are
   // sent. When set, providers ignore rig.
@@ -486,7 +486,7 @@ message ChaosMeshHandle {
 // ── host -> environment provider ─────────────────────────────────────────────
 // Environment is how chaos-lab gets something to run a scenario against without
 // knowing how it was built. A provider is a "*-provider" binary dispensed over
-// go-plugin (k5, kind-compose, or anything that can stand up workloads on a
+// go-plugin (kind-compose, or anything that can stand up workloads on a
 // cluster). It answers with an EnvironmentDescriptor: a kube context, a
 // namespace and a map from component name to the pods that implement it. The
 // host then implements every Target primitive itself, against plain

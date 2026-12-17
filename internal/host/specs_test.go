@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// k5, which this bridge comes from, installs its own as exec-scenario. Both can
-// be on one PATH, and chaos-lab must only ever run its own.
+// Another tool may install its own bridge as exec-scenario. Both can be on one
+// PATH, and chaos-lab must only ever run its own.
 func TestBridgePathIgnoresAnotherToolsBridge(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)

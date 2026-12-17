@@ -72,7 +72,7 @@ const kafkaForward = "\x00kafka\x00"
 const kafkaProduceTimeout = 15 * time.Second
 
 // defaultConsumeTimeout is ConsumeKafkaSince's timeout when the request sets
-// none, as k5's Target had it.
+// none.
 const defaultConsumeTimeout = 8 * time.Second
 
 // kafkaClient is the Target's Kafka connection.

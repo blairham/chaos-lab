@@ -3,7 +3,7 @@
 
 // Package provider is the Go SDK for writing a chaos-lab environment provider:
 // the plugin that stands up (or describes) the environment a scenario runs
-// against. A tool that already deploys workloads, such as k5 or kind-compose,
+// against. A tool that already deploys workloads, such as kind-compose,
 // becomes a provider by implementing Provider and calling Serve from a binary
 // named "<name>-provider".
 //

@@ -161,8 +161,8 @@ func TestSelectProvider(t *testing.T) {
 		},
 		{
 			name: "explicit provider ignores default-mode",
-			opts: RunOptions{Provider: "k5", ProviderOpt: []string{"a=b"}},
-			want: selection{Provider: "k5", Options: map[string]string{"a": "b"}},
+			opts: RunOptions{Provider: "example", ProviderOpt: []string{"a=b"}},
+			want: selection{Provider: "example", Options: map[string]string{"a": "b"}},
 		},
 		{
 			name: "attach ignores default-mode",
@@ -199,7 +199,7 @@ func TestSelectProviderErrors(t *testing.T) {
 		want string
 		opts RunOptions
 	}{
-		{name: "mode and provider", opts: RunOptions{Mode: "local", Provider: "k5"}, cfg: cfg, want: "conflicts"},
+		{name: "mode and provider", opts: RunOptions{Mode: "local", Provider: "example"}, cfg: cfg, want: "conflicts"},
 		{
 			name: "mode and provider-opt",
 			opts: RunOptions{Mode: "local", ProviderOpt: []string{"a=b"}},
@@ -211,7 +211,7 @@ func TestSelectProviderErrors(t *testing.T) {
 		{name: "no config", opts: RunOptions{Mode: "local"}, cfg: nil, want: "no config file"},
 		{
 			name: "mode-opt without a mode",
-			opts: RunOptions{Provider: "k5", ModeOpt: []string{"a=b"}},
+			opts: RunOptions{Provider: "example", ModeOpt: []string{"a=b"}},
 			cfg:  cfg,
 			want: "needs a mode",
 		},
@@ -244,7 +244,7 @@ func TestNeedsConfig(t *testing.T) {
 	}{
 		{opts: RunOptions{}, want: true},
 		{opts: RunOptions{Mode: "local"}, want: true},
-		{opts: RunOptions{Provider: "k5"}, want: false},
+		{opts: RunOptions{Provider: "example"}, want: false},
 		{opts: RunOptions{AttachOptions: AttachOptions{Attach: true}}, want: false},
 	} {
 		if got := needsConfig(tc.opts); got != tc.want {
@@ -273,7 +273,7 @@ func TestRunModeErrorsExitOne(t *testing.T) {
 		args []string
 	}{
 		{args: []string{"run", "-s", "S", "-config", good, "-mode", "nope"}, want: `unknown mode "nope"`},
-		{args: []string{"run", "-s", "S", "-config", good, "-m", "local", "-provider", "k5"}, want: "conflicts"},
+		{args: []string{"run", "-s", "S", "-config", good, "-m", "local", "-provider", "example"}, want: "conflicts"},
 		{args: []string{"run", "-s", "S", "-config", bad, "-mode", "local"}, want: "names no provider"},
 		{args: []string{"run", "-s", "S", "-mode", "local"}, want: "no config file"},
 		{args: []string{"run", "-s", "S", "-config", good, "-mode", "container", "-plugin-dir", empty}, want: `mode container: provider "k3s" not found`},

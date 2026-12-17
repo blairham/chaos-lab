@@ -158,7 +158,7 @@ func TestOlderRecordsLoadAndModeIsOmitted(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Append(Record{Scenario: "C", Target: "k5", Status: "PASS"}); err != nil {
+	if err := s.Append(Record{Scenario: "C", Target: "example", Status: "PASS"}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Recent(0)
