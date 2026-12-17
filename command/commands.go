@@ -29,6 +29,7 @@ const (
 	cmdRun       = "run"
 	cmdProviders = "providers"
 	cmdHistory   = "history"
+	cmdModes     = "modes"
 	cmdVersion   = "version"
 )
 
@@ -40,6 +41,7 @@ func Commands(meta Meta) map[string]cli.CommandFactory {
 		cmdRun:       func() (cli.Command, error) { return &RunCommand{Meta: m()}, nil },
 		cmdProviders: func() (cli.Command, error) { return &ProvidersCommand{Meta: m()}, nil },
 		cmdHistory:   func() (cli.Command, error) { return &HistoryCommand{Meta: m()}, nil },
+		cmdModes:     func() (cli.Command, error) { return &ModesCommand{Meta: m()}, nil },
 		cmdVersion:   func() (cli.Command, error) { return &VersionCommand{Meta: m()}, nil },
 	}
 }

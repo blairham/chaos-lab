@@ -29,6 +29,9 @@ type Record struct {
 	ProviderVersion string `json:"provider_version,omitempty"`
 	TargetKind      string `json:"target_kind,omitempty"` // the Target's name ("kube")
 	Environment     string `json:"environment,omitempty"` // the Target's label
+	// Mode is the config mode the run was started with (-mode or the
+	// default-mode); empty for a run that named its provider.
+	Mode string `json:"mode,omitempty"`
 	// Missing are the required capabilities a SKIP lacked.
 	Missing []string `json:"missing,omitempty"`
 	Status  string   `json:"status"` // PASS / FAIL / SKIP

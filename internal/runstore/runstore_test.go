@@ -143,3 +143,40 @@ func TestTruncateUTF8KeepsTextAroundAnInvalidByte(t *testing.T) {
 		t.Fatalf("short invalid = %q, want it repaired", got)
 	}
 }
+
+// Records written before a field existed still load, and a run without a mode
+// writes no mode key, so older readers see the same line they always did.
+func TestOlderRecordsLoadAndModeIsOmitted(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"scenario":"A","target":"attach:kind-dev","status":"PASS","summary":"ok","at_unix":1}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "history.jsonl"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(dir)
+	if err := s.Append(
+		Record{Scenario: "B", Target: "kind-compose", Provider: "kind-compose", Mode: "local", Status: "PASS"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append(Record{Scenario: "C", Target: "k5", Status: "PASS"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Recent(0)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if got[2].Scenario != "A" || got[2].Mode != "" || got[2].Backend() != "attach:kind-dev" {
+		t.Errorf("older record = %+v", got[2])
+	}
+	if got[1].Mode != "local" {
+		t.Errorf("mode = %q, want local", got[1].Mode)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "history.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if !strings.Contains(lines[1], `"mode":"local"`) || strings.Contains(lines[2], `"mode"`) {
+		t.Errorf("mode key: %s / %s", lines[1], lines[2])
+	}
+}

@@ -1,0 +1,16 @@
+# chaos-lab config: how to run, by name. Copy it to ./chaos-lab.yaml or
+# $XDG_CONFIG_HOME/chaos-lab/config.yaml (or name it with -config or
+# $CHAOS_LAB_CONFIG), then: chaos-lab run -s <scenario> -mode remote
+#
+# A mode is a provider plus the options it is given. chaos-lab never reads a
+# mode's name or its options; the provider does everything behind it.
+default-mode: local
+modes:
+  local:
+    provider: kind-compose
+    options: {target: kind}
+  remote:
+    provider: kind-compose
+    options: {context: dev-eks}
+  container:
+    provider: k3s

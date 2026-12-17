@@ -31,9 +31,12 @@ chaos-lab list
 chaos-lab run -s HardKillRecovery --set component=api \
   -attach -context kind-dev -namespace shop -component api=app=api -port api=8080
 chaos-lab run -s HardKillRecovery --set component=api -provider kind-compose
+chaos-lab run -s HardKillRecovery --set component=api -mode remote   # a mode from the config
+chaos-lab modes                # configured modes and whether each provider is found
 chaos-lab providers kind-compose k5
 chaos-lab history
 chaos-lab history -coverage   # latest status per scenario and backend; exits 2 if one was skipped everywhere
+chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 ```
 
 ## Project Structure
@@ -41,8 +44,9 @@ chaos-lab history -coverage   # latest status per scenario and backend; exits 2 
 - `cmd/chaos-lab/` — `main`, one line.
 - `cmd/chaos-lab-exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, C#) as a go-plugin
   plugin; the child speaks plain gRPC on a unix socket.
-- `command/` — the CLI: one type and file per command (`list`, `run`, `providers`, `history`,
-  `version`), `hashicorp/cli` + `jessevdk/go-flags`. Single-dash long options are rewritten to
+- `command/` — the CLI: one type and file per command (`list`, `run`, `modes`, `providers`,
+  `history`, `version`), `hashicorp/cli` + `jessevdk/go-flags`. `config.go` reads the config file
+  (run modes). Single-dash long options are rewritten to
   double-dash before parsing (`normalizeFlags`). `command_test.go` fails when an option is missing
   from its command's help.
 - `pkg/chaos/` — **the contract**: `chaos.proto`, the generated stubs, and the go-plugin handshakes
@@ -62,11 +66,13 @@ chaos-lab history -coverage   # latest status per scenario and backend; exits 2 
   from an `EnvironmentDescriptor` alone.
 - `internal/runstore/` — `~/.chaos-lab/history.jsonl`. Each record carries the backend (provider name and
   version, the Target's name and environment label, as far as the run got) and, for a SKIP, the missing
-  capabilities. Older records have only `target`; new fields are `omitempty` and never renamed.
+  capabilities, and the run's `mode` when it was started with one. Older records have only `target`;
+  new fields are `omitempty` and never renamed.
 - `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
 - `sdk/csharp/ChaosLab.Sdk/` — C# SDK for scenario authors (`IScenario`, `Target`,
   `BridgeHost`), served to the bridge over its unix socket; `ChaosLab.Sdk.Tests/` beside it.
 - `examples/scenarios/go/`, `examples/scenarios/csharp/` — example scenarios.
+- `examples/chaos-lab.yaml` — an example config with three modes (`TestExampleConfigParses` keeps it valid).
 
 ## Code Conventions
 
@@ -151,6 +157,24 @@ Mapping the two known providers:
 Each provider lives in its own repo, importing `sdk/go/provider`. The kind-compose one is
 [`blairham/kind-compose-provider`](https://github.com/blairham/kind-compose-provider): it runs `kind-compose up`/`describe`/`down`,
 and installs a pinned Chaos Mesh on kind clusters. The k5 one does not exist yet.
+
+### Run modes
+
+A mode tells chaos-lab **how** to run (local, remote, container, ...) and nothing else: a name in the
+config mapping to a provider and its options. The provider does everything behind it. **The mode is
+resolved in `command/` and goes no further than the run record**: the host gets a provider and an
+option bag, exactly as from `-provider` and `-provider-opt`, and never sees or interprets a mode name.
+
+- The config is the first of `-config`, `$CHAOS_LAB_CONFIG`, `./chaos-lab.yaml`,
+  `$XDG_CONFIG_HOME/chaos-lab/config.yaml` (`~/.config` when unset), the same flag, env, working
+  directory, XDG order as the plugin dir. A named path must exist. It is decoded strictly: unknown
+  keys, a mode with no provider, a non-scalar option and a default-mode that is not a mode are errors.
+- `-mode` (or the default-mode) conflicts with `-provider` and `-provider-opt`; that is an error,
+  never a silent override. `-mode-opt` overrides one of the mode's options. `-provider` or `-attach`
+  without `-mode` never reads the config, so a broken config cannot stop an explicit run.
+  `-mode` with `-attach` attaches through the mode's provider.
+- The record's `mode` sits beside the backend; `history -coverage -by-mode` groups by it, so "same
+  scenario, same verdict in every mode" reads off one line. Records without a mode group under `-`.
 
 ### The domain-free host
 
