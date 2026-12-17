@@ -14,7 +14,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -98,9 +97,11 @@ func TestIntegrationRedis(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got.GetKeys(), []string{"it:a", "it:set"}) {
 		t.Fatalf("scan = %v, %v", got.GetKeys(), err)
 	}
-	// The server's pod is replaced: once the old one is gone, the forward to
-	// it is dead, and the next connection goes to the new pod. (While the old
-	// pod terminates it still serves, and a pooled connection still reaches it.)
+	// The server's pod is replaced. The old process may serve a pooled
+	// connection for a moment after its pod object is gone (the kubelet kills
+	// it asynchronously); once it dies, the next connection must go to the new
+	// pod through a new forward, which shows as a server with only the key
+	// written after the replacement.
 	pods, err := tg.cs.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "app=redis"})
 	if err != nil || len(pods.Items) != 1 {
 		t.Fatalf("redis pods: %v, %v", pods, err)
@@ -110,25 +111,24 @@ func TestIntegrationRedis(t *testing.T) {
 	if err := tg.cs.CoreV1().Pods(ns).Delete(ctx, old.Name, metav1.DeleteOptions{GracePeriodSeconds: &zero}); err != nil {
 		t.Fatal(err)
 	}
-	err = wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
-		_, gerr := tg.cs.CoreV1().Pods(ns).Get(ctx, old.Name, metav1.GetOptions{})
-		return apierrors.IsNotFound(gerr), nil
-	})
-	if err != nil {
-		t.Fatalf("the old redis pod never went: %v", err)
-	}
 	var last error
+	var keys []string
 	err = wait.PollUntilContextTimeout(ctx, time.Second, 3*time.Minute, true, func(ctx context.Context) (bool, error) {
-		_, last = tg.RedisSet(ctx, &chaos.RedisKV{Key: "it:after", Value: "1"})
-		return last == nil, nil
+		if _, last = tg.RedisSet(ctx, &chaos.RedisKV{Key: "it:after", Value: "1"}); last != nil {
+			return false, nil
+		}
+		got, serr := tg.RedisScan(ctx, &chaos.RedisPattern{Pattern: "it:*"})
+		last, keys = serr, got.GetKeys()
+		return serr == nil && reflect.DeepEqual(keys, []string{"it:after"}), nil
 	})
 	if err != nil {
-		t.Fatalf("redis never came back through a new forward: %v", last)
+		t.Fatalf("never reached the new server: last scan %v, %v", keys, last)
 	}
-	// A new server, with no data: what the scenario reads is the server's.
-	if got, err := tg.RedisScan(ctx, &chaos.RedisPattern{Pattern: "it:*"}); err != nil ||
-		!reflect.DeepEqual(got.GetKeys(), []string{"it:after"}) {
-		t.Errorf("after the replacement, scan = %v, %v; want only it:after", got.GetKeys(), err)
+	tg.mu.Lock()
+	f := tg.forwards[redisForward]
+	tg.mu.Unlock()
+	if f == nil || f.pod == old.Name {
+		t.Errorf("the forward is %+v; want one to the new pod, not %s", f, old.Name)
 	}
 
 	// The wrong password is a server that does not answer: no capability.
