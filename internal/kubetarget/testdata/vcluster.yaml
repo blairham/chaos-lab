@@ -26,8 +26,9 @@ policies:
     quota:
       count/pods: 50
       # The quota covers the host namespace, so the API's own NodePort
-      # Service counts against it; the default is 0.
-      services.nodeports: 1
+      # Service counts against it (two ports: the API and the stand-in kubelet);
+      # the default is 0.
+      services.nodeports: 2
 networking:
   replicateServices:
     fromHost:
