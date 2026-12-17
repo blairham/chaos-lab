@@ -1713,8 +1713,14 @@ type PodStatus struct {
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Uid   string                 `protobuf:"bytes,2,opt,name=uid,proto3" json:"uid,omitempty"`
 	// Restarts of every container in the pod, summed.
-	Restarts      int32 `protobuf:"varint,3,opt,name=restarts,proto3" json:"restarts,omitempty"`
-	Ready         bool  `protobuf:"varint,4,opt,name=ready,proto3" json:"ready,omitempty"`
+	Restarts int32 `protobuf:"varint,3,opt,name=restarts,proto3" json:"restarts,omitempty"`
+	Ready    bool  `protobuf:"varint,4,opt,name=ready,proto3" json:"ready,omitempty"`
+	// Why a pod that is not ready is stuck, when the platform says: a
+	// container's waiting reason (CrashLoopBackOff, ImagePullBackOff) or the
+	// pod's latest warning event (FailedScheduling, or a vcluster's SyncError,
+	// which is how its host refuses a pod, over a quota or a pod security
+	// policy). Empty for a ready pod, and when nothing says.
+	Reason        string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1775,6 +1781,13 @@ func (x *PodStatus) GetReady() bool {
 		return x.Ready
 	}
 	return false
+}
+
+func (x *PodStatus) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
 }
 
 // PodRef names ONE instance of a component (a ListPods name) for a per-instance query.
@@ -3647,12 +3660,13 @@ const file_chaos_proto_rawDesc = "" +
 	"\x05lines\x18\x01 \x03(\tR\x05lines\"N\n" +
 	"\aPodList\x12\x12\n" +
 	"\x04pods\x18\x01 \x03(\tR\x04pods\x12/\n" +
-	"\bstatuses\x18\x02 \x03(\v2\x13.chaoslab.PodStatusR\bstatuses\"c\n" +
+	"\bstatuses\x18\x02 \x03(\v2\x13.chaoslab.PodStatusR\bstatuses\"{\n" +
 	"\tPodStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03uid\x18\x02 \x01(\tR\x03uid\x12\x1a\n" +
 	"\brestarts\x18\x03 \x01(\x05R\brestarts\x12\x14\n" +
-	"\x05ready\x18\x04 \x01(\bR\x05ready\"8\n" +
+	"\x05ready\x18\x04 \x01(\bR\x05ready\x12\x16\n" +
+	"\x06reason\x18\x05 \x01(\tR\x06reason\"8\n" +
 	"\x06PodRef\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x10\n" +
 	"\x03pod\x18\x02 \x01(\tR\x03pod\"Z\n" +

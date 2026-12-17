@@ -5,11 +5,13 @@ package kubetarget
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -206,5 +208,137 @@ func TestUsageSource(t *testing.T) {
 				t.Errorf("advertised: %v", got)
 			}
 		})
+	}
+}
+
+// promAnswering serves the probe's series, then whatever answer says for
+// each query, recording them.
+func promAnswering(t *testing.T, probe string, answer func(q string) string) (srv *httptest.Server, queries *[]string) {
+	t.Helper()
+	queries = &[]string{}
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("query")
+		*queries = append(*queries, q)
+		result := probe
+		if !strings.HasPrefix(q, "topk(") {
+			result = answer(q)
+		}
+		_, _ = w.Write(
+			[]byte(`{"status":"success","data":{"resultType":"matrix","result":[` + result + `]}}`),
+		) //nolint:errcheck // a test server
+	}))
+	t.Cleanup(srv.Close)
+	return srv, queries
+}
+
+// withID gives the pod's containers running statuses with these IDs.
+func withID(p *corev1.Pod, ids ...string) *corev1.Pod {
+	for i, c := range p.Spec.Containers {
+		p.Status.ContainerStatuses = append(p.Status.ContainerStatuses, corev1.ContainerStatus{
+			Name: c.Name, ContainerID: "containerd://" + ids[i],
+			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
+		})
+	}
+	return p
+}
+
+func urlEnv(u string) *chaos.EnvironmentDescriptor {
+	e := env(map[string]*chaos.ComponentRef{"api": apiRef()})
+	e.Endpoints = map[string]string{chaos.EndpointPrometheus: u}
+	return e
+}
+
+// Seen from a vcluster's host, a pod has another namespace and name; its
+// container ID is the same, and is what the query matches.
+func TestPrometheusUsageMatchesByContainerID(t *testing.T) {
+	const id = "4defe3aee3bf"
+	hostSeries := func(label, value string) string {
+		return `{"metric":{"namespace":"vc-host","pod":"api-a-x-app-x-rig","container":"api","` + label + `":"` + value + `"},"values":[[1700000010,"7"]]}`
+	}
+	for name, tc := range map[string]struct {
+		label, value, query string
+		want                promMatch
+	}{
+		"name label":   {"name", id, `{name=~"` + id + `"}`, matchName},
+		"cgroup label": {"id", "/kubepods.slice/cri-containerd-" + id + ".scope", `{id=~".*(` + id + `).*"}`, matchCgroup},
+	} {
+		t.Run(name, func(t *testing.T) {
+			series := hostSeries(tc.label, tc.value)
+			srv, queries := promAnswering(t, series, func(q string) string {
+				if strings.Contains(q, tc.query) {
+					return series
+				}
+				return ""
+			})
+			tg, _ := newFake(urlEnv(srv.URL), withID(onNode(apiPod("api-a"), "n"), id))
+			var err error
+			if tg.usage, err = tg.usageSource(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if tg.promMatch != tc.want {
+				t.Errorf("match %v; want %v", tg.promMatch, tc.want)
+			}
+			got, err := tg.ContainerUsage(t.Context(), &chaos.ContainerUsageReq{Component: "api"})
+			if err != nil || len(got.GetContainers()) != 1 {
+				t.Fatalf("got %v, %v; queries %q", got.GetContainers(), err, *queries)
+			}
+			if u := got.GetContainers()[0]; u.GetPod() != "api-a" || u.GetContainer() != "api" || u.GetCpuSeconds() != 7 {
+				t.Errorf("got %v; want the cluster's own names for the host's series", u)
+			}
+		})
+	}
+}
+
+// A container whose status has no ID yet is asked for by pod, beside the
+// others by ID.
+func TestPrometheusUsageAsksForANewContainerByPod(t *testing.T) {
+	probe := `{"metric":{"container":"x","name":"abc"},"values":[[1700000000,"1"]]}`
+	srv, queries := promAnswering(t, probe, func(q string) string {
+		switch {
+		case strings.Contains(q, `name=~"aaa"`):
+			return `{"metric":{"name":"aaa"},"values":[[1700000010,"2"]]}`
+		case strings.Contains(q, `pod=~"api-b"`):
+			return `{"metric":{"namespace":"app","pod":"api-b","container":"api"},"values":[[1700000010,"3"]]}`
+		}
+		return ""
+	})
+	tg, _ := newFake(urlEnv(srv.URL), withID(onNode(apiPod("api-a"), "n"), "aaa"), onNode(apiPod("api-b"), "n"))
+	var err error
+	if tg.usage, err = tg.usageSource(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := tg.ContainerUsage(t.Context(), &chaos.ContainerUsageReq{Component: "api"})
+	if err != nil || len(got.GetContainers()) != 2 {
+		t.Fatalf("got %v, %v; queries %q", got.GetContainers(), err, *queries)
+	}
+}
+
+// A Prometheus that answers but has none of the environment's containers is
+// not a source: it scrapes other nodes, or its names cannot be matched.
+func TestUsageSourceChecksTheEnvironmentsOwnContainers(t *testing.T) {
+	probe := `{"metric":{"container":"x"},"values":[[1700000000,"1"]]}` // no name or id: matched by pod
+	srv, _ := promAnswering(t, probe, func(string) string { return "" })
+	tg, _ := newFake(urlEnv(srv.URL), onNode(apiPod("api-a"), "n"))
+	tg.usageCheck = 50 * time.Millisecond
+	_, err := tg.usageSource(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "no samples of the environment's 1 running pods") ||
+		!strings.Contains(err.Error(), "namespace and pod") {
+		t.Errorf("source error %v; want the check's reason, naming how it matched", err)
+	}
+}
+
+// The kubelet read is tried on a node the environment runs on: a vcluster's
+// stand-in kubelet refuses it even where the access review says yes.
+func TestKubeletSourceReadsANodeTheEnvironmentRunsOn(t *testing.T) {
+	e := env(map[string]*chaos.ComponentRef{"api": apiRef()})
+	e.KubeletUsage = true
+	tg, _ := newFake(e, onNode(apiPod("api-a"), "n1"))
+	var asked string
+	tg.nodeMetrics = func(_ context.Context, node string) ([]byte, error) {
+		asked = node
+		return nil, errors.New("403 Forbidden")
+	}
+	if _, err := tg.usageSource(t.Context()); err == nil || asked != "n1" {
+		t.Errorf("source error %v after reading %q; want n1's refusal", err, asked)
 	}
 }

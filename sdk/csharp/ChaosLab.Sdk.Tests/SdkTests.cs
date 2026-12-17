@@ -173,7 +173,11 @@ public class TargetTests
         inv.Responses["ListPods"] = list;
         await Assert.ThrowsAsync<InvalidOperationException>(() => t.PodStatusesAsync("api"));
         list.Statuses.Add(new Chaoslab.PodStatus { Name = "api-1", Uid = "u1", Restarts = 2, Ready = true });
-        Assert.Equal(new[] { new PodStatus("api-1", "u1", 2, true) }, await t.PodStatusesAsync("api"));
+        list.Statuses.Add(new Chaoslab.PodStatus { Name = "api-2", Uid = "u2", Reason = "SyncError: exceeded quota" });
+        list.Pods.Add("api-2");
+        Assert.Equal(
+            new[] { new PodStatus("api-1", "u1", 2, true), new PodStatus("api-2", "u2", 0, false) { Reason = "SyncError: exceeded quota" } },
+            await t.PodStatusesAsync("api"));
     }
 
     [Fact]

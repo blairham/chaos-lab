@@ -22,7 +22,7 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | `make examples-csharp` | the C# example scenarios into `bin/plugins/`, each behind the bridge with its manifest (dotnet) |
 | `make test-csharp` | the C# SDK's tests (dotnet; `csharp.yml` runs them) |
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
-| `make integration` | the kube Target's exec, WipePaths and conformance suite on a kind cluster it creates (with a small Prometheus) and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first (`integration.yml` runs both) |
+| `make integration` | the kube Target's exec, WipePaths and conformance suite on a kind cluster it creates (with a small Prometheus) and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first; `IT_VCLUSTER=1` runs it inside a vcluster on that cluster (`integration.yml` runs all three) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
 | `make install` | `go install` both binaries |
 
@@ -213,16 +213,27 @@ cgroup, so a Chaos Mesh stressor shows up where PodMetric never could. The sourc
 `prometheus` endpoint: `<namespace>/<service>:<port>`, reached by port-forward, or a URL. The forward
 goes through the kubelet's port, which EKS always opens to its control plane, where a Service proxy
 would need Prometheus's port opened too. It must scrape cAdvisor; range queries return the raw samples
-with their own times, so a rate does not depend on when the query ran. `kubelet_usage` opts in to reading
+with their own times, so a rate does not depend on when the query ran. **Series are matched by container
+ID** (cAdvisor's `name` label, else the cgroup in `id`), which is the same seen from a vcluster as from
+its host, where the pod's namespace and name are not; only a Prometheus that drops both labels is matched
+by namespace and pod. The source checks, when the Target starts, that the environment's own running
+containers are found within `usageCheck`, so a Prometheus that scrapes other nodes is not advertised.
+Inside a vcluster, Prometheus is the host's, reached through a relay pod (`testdata/prometheus-relay.yaml`):
+the vcluster API can neither proxy nor forward to a Service copied from the host. `kubelet_usage` opts in to reading
 the kubelets instead: that takes `get` on `nodes/proxy`, which can run commands in any pod, so it is
 never a default. **`container-usage` is advertised only when a source answered** (`usageSource`), and an
-environment's own claim of it is ignored. The SDKs' `CPUCores` / `CpuCoresAsync` wait for samples newer
+environment's own claim of it is ignored. The kubelet read is likewise tried on a node the environment
+runs on. The SDKs' `CPUCores` / `CpuCoresAsync` wait for samples newer
 than the call. **chaos-lab installs neither Prometheus nor Chaos Mesh**: the provider does on kind, the
 owner does elsewhere.
 
 **Remote clusters.** Everything goes through the API server with the kubeconfig's credentials.
 `docs/remote-rbac.yaml` is the role it needs, and `TestIntegrationRemoteRole` runs the conformance suite
 as a user with only that role: a primitive that needs more must change both. Not yet run on EKS itself.
+A pod that is not ready says why when the platform does (`PodStatus.reason`, `stuck.go`): a container's
+waiting reason, else its latest warning event. A vcluster refuses a pod its host will not take (quota,
+pod security) only through a `SyncError` event, with the pod Pending forever, so this is the only place
+that refusal surfaces.
 
 **Not yet**: the Kafka and Redis primitives (#26, #27; the descriptor's `endpoints` are reserved for
 them), and soak runs. Port-forward has run against real kind clusters (the kind-compose-provider

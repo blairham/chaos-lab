@@ -1,0 +1,31 @@
+# The vcluster make integration IT_VCLUSTER=1 runs the suite in: the open
+# source build, isolated as a shared cluster would isolate it, reaching the
+# host's Prometheus through a copy of its Service.
+controlPlane:
+  statefulSet:
+    image:
+      repository: loft-sh/vcluster-oss # the chart's default is the commercial build
+  service:
+    # Reached through kind's port mapping (scripts/it-vcluster.sh), not a
+    # port-forward, which drops under load.
+    httpsNodePort: 31443
+    spec:
+      type: NodePort
+policies:
+  networkPolicy:
+    enabled: true
+    workload:
+      egress:
+        # The one host destination the workloads need: Prometheus.
+        - to:
+            - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+              podSelector: {matchLabels: {app: prometheus}}
+          ports: [{port: 9090, protocol: TCP}]
+  resourceQuota:
+    enabled: true
+    quota:
+      count/pods: 50
+networking:
+  replicateServices:
+    fromHost:
+      - {from: monitoring/prometheus, to: monitoring/prometheus-host}

@@ -17,7 +17,14 @@ public sealed record HttpResponse(int Code, IReadOnlyDictionary<string, string> 
 /// One instance of a component: enough to tell a container that restarted in place (same
 /// UID, more restarts) from a pod its controller replaced (new UID).
 /// </summary>
-public sealed record PodStatus(string Name, string Uid, int Restarts, bool Ready);
+public sealed record PodStatus(string Name, string Uid, int Restarts, bool Ready)
+{
+    /// <summary>
+    /// Why a pod that is not ready is stuck, when the platform says: CrashLoopBackOff,
+    /// FailedScheduling, a quota refusal. Empty from a Target that does not report it.
+    /// </summary>
+    public string Reason { get; init; } = "";
+}
 
 /// <summary>
 /// One container's resource usage as the platform measures it: everything in its cgroup, a
@@ -165,7 +172,7 @@ public sealed class Target
         {
             throw new InvalidOperationException($"the Target reports no pod statuses for {component} (an older Target?)");
         }
-        return r.Statuses.Select(s => new PodStatus(s.Name, s.Uid, s.Restarts, s.Ready)).ToList();
+        return r.Statuses.Select(s => new PodStatus(s.Name, s.Uid, s.Restarts, s.Ready) { Reason = s.Reason }).ToList();
     }
 
     // ── resource usage ──

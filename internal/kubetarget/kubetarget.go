@@ -60,12 +60,16 @@ const crashLoopPoll = time.Second
 // Target is the Kubernetes-backed chaos.TargetServer.
 type Target struct {
 	chaos.UnimplementedTargetServer
-	cs           kubernetes.Interface
-	dyn          dynamic.Interface
-	forward      forwardFunc
-	nodeMetrics  nodeMetricsFunc
-	usage        usageFunc // nil: no source, container-usage not advertised
-	prom         *prometheus
+	cs          kubernetes.Interface
+	dyn         dynamic.Interface
+	forward     forwardFunc
+	nodeMetrics nodeMetricsFunc
+	usage       usageFunc // nil: no source, container-usage not advertised
+	prom        *prometheus
+	promMatch   promMatch
+	// usageCheck bounds how long New waits for the environment's own
+	// containers to show up in the usage source.
+	usageCheck   time.Duration
 	env          *chaos.EnvironmentDescriptor
 	restCfg      *rest.Config
 	forwards     map[string]*openForward
@@ -78,6 +82,11 @@ type Target struct {
 	chaosMesh    bool
 	closed       bool
 }
+
+// usageCheck is how long New waits for a running container of the
+// environment to appear in the usage source: a few scrapes of a Prometheus
+// that scrapes every 30s.
+const usageCheck = 90 * time.Second
 
 // New builds a Target for env. env.KubeContext is required: the Target never
 // falls back to the kubeconfig's current context, which on a laptop is often a
@@ -126,6 +135,7 @@ func newWithClient(env *chaos.EnvironmentDescriptor, cs kubernetes.Interface) *T
 		env: env, cs: cs, forwards: map[string]*openForward{},
 		killPoll: killPoll, killTimeout: killTimeout,
 		chaosPoll: chaosPoll, chaosTimeout: chaosTimeout,
+		usageCheck: usageCheck,
 	}
 }
 
@@ -220,10 +230,11 @@ func (t *Target) member(ctx context.Context, comp, pod string) (*corev1.Pod, *ch
 // ListPods names a component's pods in any phase: a crash-looping instance is
 // still addressable for its logs.
 func (t *Target) ListPods(ctx context.Context, req *chaos.Component) (*chaos.PodList, error) {
-	pods, _, _, err := t.pods(ctx, req.GetComponent())
+	pods, _, ns, err := t.pods(ctx, req.GetComponent())
 	if err != nil {
 		return nil, err
 	}
+	stuck := t.stuckReasons(ctx, ns, pods)
 	names := make([]string, 0, len(pods))
 	statuses := make([]*chaos.PodStatus, 0, len(pods))
 	for i := range pods {
@@ -234,7 +245,7 @@ func (t *Target) ListPods(ctx context.Context, req *chaos.Component) (*chaos.Pod
 			restarts += cs.RestartCount
 		}
 		statuses = append(statuses, &chaos.PodStatus{
-			Name: p.Name, Uid: string(p.UID), Restarts: restarts, Ready: podReady(p),
+			Name: p.Name, Uid: string(p.UID), Restarts: restarts, Ready: podReady(p), Reason: stuck[p.Name],
 		})
 	}
 	return &chaos.PodList{Pods: names, Statuses: statuses}, nil

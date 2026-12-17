@@ -100,7 +100,9 @@ chaos-lab run -s CPUStressStaysReady --set component=api \
 - [docs/remote-rbac.yaml](docs/remote-rbac.yaml) is the role it needs, limited to the namespace under
   test and Prometheus's.
 - **Container CPU and memory** come from a Prometheus already in the cluster, named with `-prometheus`.
-  Without one, scenarios that need them are skipped.
+  Without one, or one that has none of the environment's containers, scenarios that need them are
+  skipped. Inside a vcluster, use the host's Prometheus through a relay pod in the vcluster
+  ([an example](internal/kubetarget/testdata/prometheus-relay.yaml)).
 - **Network, stress and disk faults** need Chaos Mesh already in the cluster. Without it they are
   skipped, and HardKill deletes pods instead of killing their containers.
 

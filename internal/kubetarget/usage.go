@@ -12,12 +12,14 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
@@ -49,27 +51,83 @@ type usageFunc func(ctx context.Context, pods []corev1.Pod) ([]*chaos.ContainerU
 // usageSource picks where ContainerUsage reads from: the environment's
 // Prometheus, else the kubelets when the environment opted in. It is nil, with
 // the reason, when there is no source that works, and then container-usage is
-// not advertised.
+// not advertised. "Works" is checked on the environment's own containers where
+// it has any running: a Prometheus that scrapes other nodes, or names
+// containers in a way this cluster's names cannot match (a vcluster's, seen
+// from its host), answers queries and finds nothing.
 func (t *Target) usageSource(ctx context.Context) (usageFunc, error) {
+	running := t.runningPods(ctx)
 	if ep := t.env.GetEndpoints()[chaos.EndpointPrometheus]; ep != "" {
-		prom, err := parsePrometheus(ep)
-		if err != nil {
-			return nil, err
-		}
-		t.prom = prom
-		// Any container's CPU will do: the environment's own pods may be too
-		// new to have been scraped.
-		series, err := t.promQuery(ctx, "topk(1, "+cpuSeries+"{container!=\"\"})[30s:5s]")
-		if err != nil {
-			return nil, err
-		}
-		if len(series) == 0 {
-			return nil, fmt.Errorf("prometheus has no %s: it does not scrape the kubelets' cAdvisor metrics", cpuSeries)
-		}
-		return t.prometheusUsage, nil
+		return t.prometheusSource(ctx, ep, running)
 	}
 	if !t.env.GetKubeletUsage() {
 		return nil, errors.New("the environment names no prometheus endpoint")
+	}
+	return t.kubeletSource(ctx, running)
+}
+
+func (t *Target) prometheusSource(ctx context.Context, ep string, running []corev1.Pod) (usageFunc, error) {
+	prom, err := parsePrometheus(ep)
+	if err != nil {
+		return nil, err
+	}
+	t.prom = prom
+	// Any container's CPU says whether cAdvisor is scraped, and how its
+	// series name their containers.
+	series, err := t.promQuery(ctx, "topk(1, "+cpuSeries+"{container!=\"\"})[30s:5s]")
+	if err != nil {
+		return nil, err
+	}
+	if len(series) == 0 {
+		return nil, fmt.Errorf("prometheus has no %s: it does not scrape the kubelets' cAdvisor metrics", cpuSeries)
+	}
+	t.promMatch = matchOf(series[0].Metric)
+	if len(running) == 0 {
+		return t.prometheusUsage, nil
+	}
+	// Scraped and matched: at least one of the environment's containers is
+	// found, within a few scrapes of a container that just started.
+	byNS := map[string][]corev1.Pod{}
+	for _, p := range running {
+		byNS[p.Namespace] = append(byNS[p.Namespace], p)
+	}
+	var last error
+	check := func(ctx context.Context) (bool, error) {
+		for _, pods := range byNS {
+			got, err := t.prometheusUsage(ctx, pods)
+			if err != nil {
+				last = err
+				continue
+			}
+			if len(got) > 0 {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	if err := wait.PollUntilContextTimeout(ctx, 2*time.Second, t.usageCheck, true, check); err != nil {
+		if last != nil {
+			return nil, fmt.Errorf("prometheus, asked for the environment's containers: %w", last)
+		}
+		return nil, fmt.Errorf("prometheus has no samples of the environment's %d running pods after %s, matched by %s: "+
+			"is it the Prometheus that scrapes these nodes?", len(running), t.usageCheck, t.promMatch)
+	}
+	return t.prometheusUsage, nil
+}
+
+// kubeletSource reads a node's kubelet once, where the environment runs, so a
+// kubelet that cannot be read (a vcluster's stand-in refuses) is found here
+// rather than mid-scenario. With nothing running yet, it asks the API server
+// whether the read is allowed.
+func (t *Target) kubeletSource(ctx context.Context, running []corev1.Pod) (usageFunc, error) {
+	for _, p := range running {
+		if p.Spec.NodeName == "" {
+			continue
+		}
+		if _, err := t.nodeMetrics(ctx, p.Spec.NodeName); err != nil {
+			return nil, fmt.Errorf("reading node %s's kubelet: %w", p.Spec.NodeName, err)
+		}
+		return t.kubeletUsage, nil
 	}
 	review, err := t.cs.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authv1.SelfSubjectAccessReview{
 		Spec: authv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authv1.ResourceAttributes{
@@ -83,6 +141,24 @@ func (t *Target) usageSource(ctx context.Context) (usageFunc, error) {
 		return nil, errors.New("not allowed to get nodes/proxy, which the kubelet read needs")
 	}
 	return t.kubeletUsage, nil
+}
+
+// runningPods are the environment's components' Running pods. A component
+// that cannot be listed is passed over: this only picks what to check.
+func (t *Target) runningPods(ctx context.Context) []corev1.Pod {
+	var out []corev1.Pod
+	for _, name := range slices.Sorted(maps.Keys(t.env.GetComponents())) {
+		pods, _, _, err := t.pods(ctx, name)
+		if err != nil {
+			continue
+		}
+		for _, p := range pods {
+			if p.Status.Phase == corev1.PodRunning && p.DeletionTimestamp == nil {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // ContainerUsage reports the CPU seconds and working-set memory of every
@@ -109,11 +185,13 @@ func (t *Target) ContainerUsage(ctx context.Context, req *chaos.ContainerUsageRe
 		}
 		pods = all
 	}
+	all := pods
 	pods = slices.DeleteFunc(slices.Clone(pods), func(p corev1.Pod) bool {
 		return p.Status.Phase != corev1.PodRunning || p.Spec.NodeName == ""
 	})
 	if len(pods) == 0 {
-		return nil, status.Errorf(codes.Unavailable, "component %q has no Running pod", req.GetComponent())
+		return nil, status.Errorf(codes.Unavailable, "component %q has no Running pod%s",
+			req.GetComponent(), t.stuckSummary(ctx, all))
 	}
 	got, err := t.usage(ctx, pods)
 	if err != nil {
@@ -232,4 +310,21 @@ func addSample(found map[[3]string]*chaos.ContainerUsage, want map[[2]string]boo
 	if s.name == cpuSeries || u.GetSampledAtMs() == 0 {
 		u.SampledAtMs = s.tsMs
 	}
+}
+
+// stuckSummary is ": <pod>: <reason>; ..." for pods that are stuck and say
+// why, or "".
+func (t *Target) stuckSummary(ctx context.Context, pods []corev1.Pod) string {
+	if len(pods) == 0 {
+		return ""
+	}
+	stuck := t.stuckReasons(ctx, pods[0].Namespace, pods)
+	parts := make([]string, 0, len(stuck))
+	for _, name := range slices.Sorted(maps.Keys(stuck)) {
+		parts = append(parts, name+": "+stuck[name])
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(parts, "; ")
 }

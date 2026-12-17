@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -217,41 +218,193 @@ func podPort(svc *corev1.Service, pod *corev1.Pod, port string) (int, error) {
 	)
 }
 
-// prometheusUsage is the newest sample Prometheus has of each of pods'
-// containers. pods are in one namespace.
-func (t *Target) prometheusUsage(ctx context.Context, pods []corev1.Pod) ([]*chaos.ContainerUsage, error) {
-	names := make([]string, 0, len(pods))
-	want := map[[2]string]bool{}
-	for i := range pods {
-		names = append(names, regexp.QuoteMeta(pods[i].Name))
-		want[[2]string{pods[i].Namespace, pods[i].Name}] = true
+// How a Prometheus's cAdvisor series name their container, best first. The
+// usage source picks one when it starts, from the labels a series carries.
+type promMatch int
+
+const (
+	// matchName: the "name" label is the container ID. Stock cAdvisor scrapes
+	// carry it, and a container ID is the same seen from a vcluster as from
+	// its host, where the pod's namespace and name are not.
+	matchName promMatch = iota
+	// matchCgroup: the "id" label is the cgroup path, which ends in the ID.
+	matchCgroup
+	// matchPod: only the namespace, pod and container labels, which a
+	// vcluster renames. A restarted container's old series has the same
+	// labels, so the newest sample wins.
+	matchPod
+)
+
+func (m promMatch) String() string {
+	return [...]string{"container ID (name label)", "container ID (cgroup id label)", "namespace and pod"}[m]
+}
+
+// matchOf is how series labeled like these name their container.
+func matchOf(m map[string]string) promMatch {
+	switch {
+	case m[labelName] != "":
+		return matchName
+	case m[labelCgroup] != "":
+		return matchCgroup
+	default:
+		return matchPod
 	}
-	// A container that restarted is a second series (cAdvisor labels it with
-	// its cgroup), so each metric keeps the series sampled last.
-	newest := map[string]map[[3]string]sample{cpuSeries: {}, memorySeries: {}}
-	for name, byContainer := range newest {
-		q := fmt.Sprintf(`%s{namespace=%s,pod=~%s,container!="",container!="POD"}[%s]`,
-			name, strconv.Quote(pods[0].Namespace), strconv.Quote(strings.Join(names, "|")), sampleLookback)
-		series, err := t.promQuery(ctx, q)
+}
+
+// usageTarget is one running container a usage query is for.
+type usageTarget struct {
+	key [3]string // namespace, pod, container
+	id  string    // runtime container ID; "" when the status does not say yet
+}
+
+// runningContainers are pods' containers that run, with their IDs. A
+// container with no status yet is included without an ID; one whose status
+// says it is not running (an init container that finished) is not.
+func runningContainers(pods []corev1.Pod) []usageTarget {
+	var out []usageTarget
+	for i := range pods {
+		p := &pods[i]
+		statuses := map[string]corev1.ContainerStatus{}
+		for _, c := range p.Status.ContainerStatuses {
+			statuses[c.Name] = c
+		}
+		for _, c := range p.Spec.Containers {
+			u := usageTarget{key: [3]string{p.Namespace, p.Name, c.Name}}
+			if st, ok := statuses[c.Name]; ok {
+				if st.State.Running == nil {
+					continue
+				}
+				_, u.id, _ = strings.Cut(st.ContainerID, "://")
+			}
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// prometheusUsage is the newest sample Prometheus has of each of pods'
+// running containers. pods are in one namespace.
+func (t *Target) prometheusUsage(ctx context.Context, pods []corev1.Pod) ([]*chaos.ContainerUsage, error) {
+	targets := runningContainers(pods)
+	want := map[[2]string]bool{}
+	for _, u := range targets {
+		want[[2]string{u.key[0], u.key[1]}] = true
+	}
+	found := map[[3]string]*chaos.ContainerUsage{}
+	for _, metric := range []string{cpuSeries, memorySeries} {
+		got, err := t.newestSamples(ctx, metric, targets)
 		if err != nil {
 			return nil, err
 		}
-		for _, s := range series {
-			v, ms, err := s.last()
-			if err != nil {
-				return nil, status.Errorf(codes.Internal, "prometheus: %v", err)
-			}
-			k := [3]string{s.Metric["namespace"], s.Metric["pod"], s.Metric["container"]}
-			if old, ok := byContainer[k]; !ok || ms > old.tsMs {
-				byContainer[k] = sample{name: name, labels: s.Metric, value: v, tsMs: ms}
-			}
-		}
-	}
-	found := map[[3]string]*chaos.ContainerUsage{}
-	for _, byContainer := range newest {
-		for _, s := range byContainer {
+		for k, s := range got {
+			s.labels = map[string]string{labelNamespace: k[0], labelPod: k[1], labelContainer: k[2]}
 			addSample(found, want, s)
 		}
 	}
 	return sortedUsage(found), nil
+}
+
+// cAdvisor's labels this file reads.
+const (
+	labelNamespace = "namespace"
+	labelPod       = "pod"
+	labelContainer = "container"
+	labelName      = "name"
+	labelCgroup    = "id"
+)
+
+// newestSamples queries metric for targets, matched as t.promMatch says. A
+// container whose ID is not known yet is matched by pod.
+func (t *Target) newestSamples(
+	ctx context.Context,
+	metric string,
+	targets []usageTarget,
+) (map[[3]string]sample, error) {
+	byID := map[string][3]string{}
+	byKey := map[[3]string]bool{}
+	for _, u := range targets {
+		if u.id != "" && t.promMatch != matchPod {
+			byID[u.id] = u.key
+		} else {
+			byKey[u.key] = true
+		}
+	}
+	got := map[[3]string]sample{}
+	if len(byID) > 0 {
+		label, q := t.idQuery(metric, byID)
+		err := t.collect(ctx, q, metric, got, func(m map[string]string) ([3]string, bool) { return idOf(m[label], byID) })
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(byKey) > 0 {
+		pods := make([]string, 0, len(byKey))
+		for k := range byKey {
+			pods = append(pods, regexp.QuoteMeta(k[1]))
+		}
+		slices.Sort(pods)
+		q := fmt.Sprintf(`%s{namespace=%s,pod=~%s,container!="",container!="POD"}[%s]`,
+			metric, strconv.Quote(targets[0].key[0]), strconv.Quote(strings.Join(slices.Compact(pods), "|")), sampleLookback)
+		err := t.collect(ctx, q, metric, got, func(m map[string]string) ([3]string, bool) {
+			k := [3]string{m[labelNamespace], m[labelPod], m[labelContainer]}
+			return k, byKey[k]
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return got, nil
+}
+
+// idQuery is the label containers are matched on and the query for these IDs.
+func (t *Target) idQuery(metric string, byID map[string][3]string) (label, query string) {
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, regexp.QuoteMeta(id))
+	}
+	slices.Sort(ids)
+	label, pattern := labelName, strings.Join(ids, "|")
+	if t.promMatch == matchCgroup {
+		label, pattern = labelCgroup, ".*("+pattern+").*"
+	}
+	return label, fmt.Sprintf(`%s{%s=~%s}[%s]`, metric, label, strconv.Quote(pattern), sampleLookback)
+}
+
+// collect runs q and keeps, per container resolve names, the series sampled
+// last: a restarted container's old series can match too.
+func (t *Target) collect(ctx context.Context, q, metric string, got map[[3]string]sample,
+	resolve func(map[string]string) ([3]string, bool),
+) error {
+	series, err := t.promQuery(ctx, q)
+	if err != nil {
+		return err
+	}
+	for _, s := range series {
+		k, ok := resolve(s.Metric)
+		if !ok {
+			continue
+		}
+		v, ms, err := s.last()
+		if err != nil {
+			return status.Errorf(codes.Internal, "prometheus: %v", err)
+		}
+		if old, ok := got[k]; !ok || ms > old.tsMs {
+			got[k] = sample{name: metric, value: v, tsMs: ms}
+		}
+	}
+	return nil
+}
+
+// idOf is the target whose container ID the label is, or (a cgroup path)
+// ends in.
+func idOf(label string, byID map[string][3]string) ([3]string, bool) {
+	if k, ok := byID[label]; ok {
+		return k, true
+	}
+	for id, k := range byID {
+		if strings.Contains(label, id) {
+			return k, true
+		}
+	}
+	return [3]string{}, false
 }
