@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/blairham/chaos-lab/compare/v0.6.1...v0.7.0) (2026-12-17)
+
+
+### Added
+
+* an example scenario for a dependency a component can do without ([#69](https://github.com/blairham/chaos-lab/issues/69)) ([017a4f2](https://github.com/blairham/chaos-lab/commit/017a4f20c1c7eb5b35ea32cab952e515247a3e55))
+* check that a scenario's result does not depend on the run mode ([#68](https://github.com/blairham/chaos-lab/issues/68)) ([341ea27](https://github.com/blairham/chaos-lab/commit/341ea27788d7a23fa69c9918d89b6ca8c549e983))
+
 ## [0.6.1](https://github.com/blairham/chaos-lab/compare/v0.6.0...v0.6.1) (2026-12-17)
 
 
