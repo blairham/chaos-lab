@@ -590,8 +590,8 @@ func TestListPodsReportsUIDsAndRestarts(t *testing.T) {
 	}
 }
 
-// A component that cannot be reached is not ready: HttpReady answers 0, as
-// k5's Target did, so a scenario polling for readiness while a killed
+// A component that cannot be reached is not ready: HttpReady answers 0, so a
+// scenario polling for readiness while a killed
 // component restarts keeps polling instead of failing. A mistake in the
 // request is still an error, and so is a canceled run.
 func TestHttpReadyAnswersZeroWhileUnreachable(t *testing.T) {

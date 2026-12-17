@@ -27,7 +27,7 @@ import (
 )
 
 // providerSuffix is the filename convention for provider binaries, e.g.
-// "k5-provider" or "kind-compose-provider".
+// "kind-compose-provider".
 const providerSuffix = "-provider"
 
 // Provider is the host's view of an environment provider.

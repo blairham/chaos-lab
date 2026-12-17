@@ -48,8 +48,7 @@ type openForward struct {
 // when the component cannot be reached right now: no Running pod, a forward
 // that will not open, a refused or dropped connection. That is the normal
 // state while a killed component restarts, and "not ready" is an answer, so a
-// scenario polling for readiness keeps polling instead of failing; k5's Target
-// answered 0 there too, on the same wire. A mistake in the request or the
+// scenario polling for readiness keeps polling instead of failing. A mistake in the request or the
 // environment (an unknown component, no HTTP port) is still an error, and so
 // is a canceled run.
 //

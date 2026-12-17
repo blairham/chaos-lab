@@ -16,7 +16,7 @@
 //              Per-language SDKs compose these primitives into typed helpers;
 //              no domain nouns appear here.
 //   Environment — host -> provider. Stands up (or describes) the environment a
-//              scenario runs against: k5, kind-compose, or anything else that
+//              scenario runs against: kind-compose, or anything else that
 //              can hand back a kube context, a namespace and a component map.
 
 package chaos
@@ -126,7 +126,7 @@ func (Capability) EnumDescriptor() ([]byte, []int) {
 // The values cannot be renumbered (every compiled plugin would flip meaning), so
 // an unset status is detected with Verdict.status_set instead — see Verdict.
 // A value outside this enum is an UNKNOWN status: the host records it as-is and
-// `k5 run` exits non-zero for it, like FAIL.
+// the host exits non-zero for it, like FAIL.
 type Status int32
 
 const (
@@ -799,7 +799,7 @@ type ScenarioInfo struct {
 	// Free-form capability strings this scenario requires (core-reserved names
 	// like "infra-fault"/"chaos-mesh", or extension-minted like "kv-probe").
 	RequiredCaps []string `protobuf:"bytes,5,rep,name=required_caps,json=requiredCaps,proto3" json:"required_caps,omitempty"`
-	// Declarative alternative to rig: environment files (a k5 stack, a compose
+	// Declarative alternative to rig: environment files (a stack file, a compose
 	// file, ...) passed to the provider as-is. The host never reads them; relative
 	// paths are resolved against the run's working directory before they are
 	// sent. When set, providers ignore rig.

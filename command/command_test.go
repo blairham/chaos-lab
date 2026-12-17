@@ -204,7 +204,7 @@ func TestHistoryCoverage(t *testing.T) {
 	recs := []runstore.Record{ // newest first
 		{Scenario: "A", Status: "PASS", Provider: "kind-compose", TargetKind: "kube"},
 		{Scenario: "A", Status: "SKIP", Provider: "kind-compose", TargetKind: "kube"},
-		{Scenario: "A", Status: "SKIP", Provider: "k5"},
+		{Scenario: "A", Status: "SKIP", Provider: "example"},
 		{Scenario: "B", Status: "SKIP", Provider: "kind-compose", TargetKind: "kube"},
 		{Scenario: "B", Status: "SKIP", Target: "attach:kind-dev"}, // written before backends
 	}
@@ -217,7 +217,7 @@ func TestHistoryCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"A k5=SKIP kind-compose/kube=PASS",
+		"A example=SKIP kind-compose/kube=PASS",
 		"B attach:kind-dev=SKIP kind-compose/kube=SKIP skipped on every backend",
 	} {
 		if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), want) {

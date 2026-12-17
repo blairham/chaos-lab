@@ -115,7 +115,7 @@ func WithKnob(r *RigSpec, key, value string) *RigSpec {
 type Rigged interface{ Rig() *RigSpec }
 
 // Stacked is the declarative alternative to Rigged: the scenario names
-// environment files (a k5 stack, a compose file, ...) that the host passes,
+// environment files (a stack file, a compose file, ...) that the host passes,
 // unread, to the environment provider. Relative paths resolve against the
 // run's working directory. When both Stacked and Rigged are implemented, the
 // files win.

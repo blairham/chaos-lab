@@ -6,7 +6,7 @@ Guidance for AI coding agents (Claude Code, Cursor, Copilot, Codex, OpenCode) wo
 ## Project Overview
 
 chaos-lab runs chaos and integration scenarios against environments that other tools stand up.
-Scenarios are plugins in any language; environments come from **providers** (k5, kind-compose, or
+Scenarios are plugins in any language; environments come from **providers** (kind-compose, or
 anything else that can deploy workloads to a cluster). chaos-lab itself owns neither: it gets a
 descriptor of the environment from the provider, implements every fault and observation primitive
 against plain Kubernetes, and runs the scenario.
@@ -33,7 +33,7 @@ chaos-lab run -s HardKillRecovery --set component=api \
 chaos-lab run -s HardKillRecovery --set component=api -provider kind-compose
 chaos-lab run -s HardKillRecovery --set component=api -mode remote   # a mode from the config
 chaos-lab modes                # configured modes and whether each provider is found
-chaos-lab providers kind-compose k5
+chaos-lab providers kind-compose
 chaos-lab history
 chaos-lab history -coverage   # latest status per scenario and backend; exits 2 if one was skipped everywhere
 chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
@@ -118,7 +118,7 @@ A run:
    in step 2, so what the Target detects (`kubetarget.DetectedCaps`) is decided here.
 6. Serves Target on a socket in a `0700` dir, runs the scenario, collects the verdict.
 
-### The provider contract (how k5 and kind-compose plug in)
+### The provider contract (how a provider plugs in)
 
 A provider is a binary named `<name>-provider` (in the plugin dir or on PATH) serving the
 `Environment` service. With `sdk/go/provider`:
@@ -134,7 +134,7 @@ func main() { provider.Serve(myProvider{}) }
 ```
 
 - **A provider never sees a scenario.** It gets a `RigSpec` (component names, knobs, env overrides)
-  or a list of environment files (a k5 stack, a compose file), absolute paths, and the opaque
+  or a list of environment files (a stack file, a compose file), absolute paths, and the opaque
   `-provider-opt` bag. A provider that runs compose turns a `RigSpec` into a project with
   `sdk/go/rig`; the knobs are listed in its package doc. A component restarts `always` unless its
   `restart` knob says otherwise, so a killed container comes back.
@@ -145,18 +145,18 @@ func main() { provider.Serve(myProvider{}) }
 - **Everything is named after `run_id`.** Teardown gets only the run id, and is called after every
   Provision, failed ones included: it must be idempotent and safe after a zero provision.
 
-Mapping the two known providers:
+How the kind-compose provider maps the contract:
 
-| | k5 | kind-compose |
-| --- | --- | --- |
-| Provision | `up` of the stack files into a namespace named after `run_id` | `up -d` of the compose files as project `run_id` |
-| selector | `example.dev/project` + `example.dev/service` | `kind-compose/project` + `kind-compose/service` |
-| Scale | Deployment / StatefulSet | remote targets: StatefulSet for `restart: always`; on kind, bare pods, so no Scale |
-| Teardown | `down` by identity | `down -v` |
+| | kind-compose |
+| --- | --- |
+| Provision | `up -d` of the compose files as project `run_id` |
+| selector | `kind-compose/project` + `kind-compose/service` |
+| Scale | remote targets: StatefulSet for `restart: always`; on kind, bare pods, so no Scale |
+| Teardown | `down -v` |
 
 Each provider lives in its own repo, importing `sdk/go/provider`. The kind-compose one is
 [`blairham/kind-compose-provider`](https://github.com/blairham/kind-compose-provider): it runs `kind-compose up`/`describe`/`down`,
-and installs a pinned Chaos Mesh on kind clusters. The k5 one does not exist yet.
+and installs a pinned Chaos Mesh on kind clusters.
 
 ### Run modes
 
@@ -181,8 +181,8 @@ option bag, exactly as from `-provider` and `-provider-opt`, and never sees or i
 `chaos.proto` and `internal/` carry no domain nouns. Domain meaning lives in scenarios, SDK helpers
 and extensions. Capabilities are free-form strings the host compares and never interprets.
 
-**The wire is frozen where it descends from k5's contract**: proto package `chaoslab`, every field
-and enum number. Plugins built against k5 decode unchanged. Enum values 2 and 3 are renamed
+**The wire is frozen**: proto package `chaoslab`, every field and enum number. Plugins built
+against earlier versions of this contract decode unchanged. Enum values 2 and 3 are renamed
 `CAP_LEGACY_2/3` and still map to their original strings (`pkg/chaos/legacy.go`), and
 `TargetInfo.label` is field 2. Never renumber or reuse a field or value.
 

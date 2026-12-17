@@ -2,7 +2,7 @@
 
 Run chaos and integration scenarios against environments that other tools stand up.
 
-chaos-lab does not deploy anything. A **provider** (k5, kind-compose, or anything that can put
+chaos-lab does not deploy anything. A **provider** (kind-compose, or anything that can put
 workloads on a cluster) stands the environment up and describes it; chaos-lab kills pods, scales
 controllers, reads logs, makes HTTP requests and execs into containers against that description,
 and runs your **scenario** to a PASS, FAIL or SKIP verdict.

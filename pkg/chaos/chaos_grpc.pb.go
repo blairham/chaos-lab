@@ -16,7 +16,7 @@
 //              Per-language SDKs compose these primitives into typed helpers;
 //              no domain nouns appear here.
 //   Environment — host -> provider. Stands up (or describes) the environment a
-//              scenario runs against: k5, kind-compose, or anything else that
+//              scenario runs against: kind-compose, or anything else that
 //              can hand back a kube context, a namespace and a component map.
 
 package chaos
@@ -1625,7 +1625,7 @@ const (
 // ── host -> environment provider ─────────────────────────────────────────────
 // Environment is how chaos-lab gets something to run a scenario against without
 // knowing how it was built. A provider is a "*-provider" binary dispensed over
-// go-plugin (k5, kind-compose, or anything that can stand up workloads on a
+// go-plugin (kind-compose, or anything that can stand up workloads on a
 // cluster). It answers with an EnvironmentDescriptor: a kube context, a
 // namespace and a map from component name to the pods that implement it. The
 // host then implements every Target primitive itself, against plain
@@ -1718,7 +1718,7 @@ type Environment_TeardownClient = grpc.ServerStreamingClient[ProvisionEvent]
 // ── host -> environment provider ─────────────────────────────────────────────
 // Environment is how chaos-lab gets something to run a scenario against without
 // knowing how it was built. A provider is a "*-provider" binary dispensed over
-// go-plugin (k5, kind-compose, or anything that can stand up workloads on a
+// go-plugin (kind-compose, or anything that can stand up workloads on a
 // cluster). It answers with an EnvironmentDescriptor: a kube context, a
 // namespace and a map from component name to the pods that implement it. The
 // host then implements every Target primitive itself, against plain
