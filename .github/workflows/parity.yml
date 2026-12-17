@@ -96,6 +96,7 @@ jobs:
           name: history-${{ matrix.mode }}
           path: ~/.chaos-lab/history.jsonl
           if-no-files-found: warn
+          include-hidden-files: true # ~/.chaos-lab
       - name: Show what is left
         if: always()
         run: |

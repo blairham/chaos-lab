@@ -19,12 +19,12 @@ modes:
       ready-path.web: /
   # A vcluster per run on a cluster that exists already (remote.sh stands in for
   # its owner) and is named only by its context. Its Prometheus is its owner's
-  # too, so it has to be named.
+  # too, so it has to be named: by port number, which a vcluster's relay needs.
   remote:
     provider: kind-compose
     options:
       context: kind-parity-remote
-      prometheus-endpoint: monitoring/prometheus:web
+      prometheus-endpoint: monitoring/prometheus:80
       file: test/parity/compose.yaml
       http-port.web: 80
       ready-path.web: /
