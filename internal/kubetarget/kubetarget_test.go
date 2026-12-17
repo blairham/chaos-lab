@@ -582,3 +582,43 @@ func TestListPodsReportsUIDsAndRestarts(t *testing.T) {
 		t.Errorf("api-b status = %v", st[1])
 	}
 }
+
+// A component that cannot be reached is not ready: HttpReady answers 0, as
+// k5's Target did, so a scenario polling for readiness while a killed
+// component restarts keeps polling instead of failing. A mistake in the
+// request is still an error, and so is a canceled run.
+func TestHttpReadyAnswersZeroWhileUnreachable(t *testing.T) {
+	ref := apiRef()
+	ref.HttpPort = 8080
+	ctx := context.Background()
+
+	refused, _ := newFake(env(map[string]*chaos.ComponentRef{"api": ref}), apiPod("api-a"))
+	refused.forward = (&fakeForwarder{dead: map[string]bool{"api-a": true}}).forward
+	if got, err := refused.HttpReady(ctx, &chaos.Component{Component: "api"}); err != nil || got.GetCode() != 0 {
+		t.Errorf("connection refused: %v, %v; want 0 and no error", got.GetCode(), err)
+	}
+
+	pending := apiPod("api-a")
+	pending.Status.Phase = corev1.PodPending
+	noPod, _ := newFake(env(map[string]*chaos.ComponentRef{"api": ref}), pending)
+	if got, err := noPod.HttpReady(ctx, &chaos.Component{Component: "api"}); err != nil || got.GetCode() != 0 {
+		t.Errorf("no Running pod: %v, %v; want 0 and no error", got.GetCode(), err)
+	}
+
+	if _, err := refused.HttpReady(ctx, &chaos.Component{Component: "nope"}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("unknown component: %v; want InvalidArgument", err)
+	}
+	// No HTTP port declared anywhere: found only after the pod is chosen, so it
+	// goes through the same path an unreachable component does, and must not
+	// pass for "not ready yet".
+	noPort, _ := newFake(env(map[string]*chaos.ComponentRef{"api": apiRef()}), apiPod("api-a"))
+	noPort.forward = refused.forward
+	if _, err := noPort.HttpReady(ctx, &chaos.Component{Component: "api"}); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("no HTTP port: %v; want FailedPrecondition, not 0", err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := refused.HttpReady(canceled, &chaos.Component{Component: "api"}); err == nil {
+		t.Error("a canceled run got an answer; want its error")
+	}
+}
