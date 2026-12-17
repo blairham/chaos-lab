@@ -187,8 +187,8 @@ func redisService() *corev1.Service {
 	}
 }
 
-func redisPod(name string, uid types.UID) *corev1.Pod {
-	p := pod(name, "data", map[string]string{"app": "redis"}, corev1.PodRunning, "redis")
+func redisPod(uid types.UID) *corev1.Pod {
+	p := pod("redis-0", "data", map[string]string{"app": "redis"}, corev1.PodRunning, "redis")
 	p.UID = uid
 	return p
 }
@@ -197,7 +197,7 @@ func redisPod(name string, uid types.UID) *corev1.Pod {
 // Service, on the pod's port.
 func TestRedisInCluster(t *testing.T) {
 	m := miniredis.RunT(t)
-	tg := brokerFake(t, map[string]string{"redis": "data/redis:redis"}, redisService(), redisPod("redis-0", "u0"))
+	tg := brokerFake(t, map[string]string{"redis": "data/redis:redis"}, redisService(), redisPod("u0"))
 	fw := &portForwarder{fakeForwarder: fakeForwarder{addr: m.Addr()}}
 	tg.forward = fw.forward
 	tg.detectBrokers(t.Context())
@@ -216,7 +216,7 @@ func TestRedisInCluster(t *testing.T) {
 // the pod is gone or replaced under the same name: dialing a dead forward
 // succeeds locally, so only the pod can say.
 func TestLiveForwardFollowsThePod(t *testing.T) {
-	tg := brokerFake(t, nil, redisService(), redisPod("redis-0", "u0"))
+	tg := brokerFake(t, nil, redisService(), redisPod("u0"))
 	fw := &portForwarder{fakeForwarder: fakeForwarder{addr: "127.0.0.1:1"}}
 	tg.forward = fw.forward
 	resolve := func() {
@@ -236,7 +236,7 @@ func TestLiveForwardFollowsThePod(t *testing.T) {
 	if err := pods.Delete(t.Context(), "redis-0", metav1.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pods.Create(t.Context(), redisPod("redis-0", "u1"), metav1.CreateOptions{}); err != nil {
+	if _, err := pods.Create(t.Context(), redisPod("u1"), metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	resolve()
@@ -261,7 +261,7 @@ func (f *flakyForwarder) forward(ctx context.Context, ns, pod string, port int) 
 // A forward that died while its pod lives is replaced on the next dial.
 func TestDeadForwardIsReplacedOnDial(t *testing.T) {
 	m := miniredis.RunT(t)
-	tg := brokerFake(t, map[string]string{"redis": "data/redis:6379"}, redisService(), redisPod("redis-0", "u0"))
+	tg := brokerFake(t, map[string]string{"redis": "data/redis:6379"}, redisService(), redisPod("u0"))
 	fw := &flakyForwarder{fakeForwarder{addr: m.Addr()}}
 	tg.forward = fw.forward
 	tg.detectBrokers(t.Context())
