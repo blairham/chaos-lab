@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/blairham/chaos-lab/compare/v0.2.0...v0.2.1) (2026-12-17)
+
+
+### Fixed
+
+* HttpReady answers 0 while unreachable, and rigs can expose extra ports ([#38](https://github.com/blairham/chaos-lab/issues/38)) ([2a35850](https://github.com/blairham/chaos-lab/commit/2a35850070fa7d1700eb072cfb6b44cdffff1c36))
+
 ## [0.2.0](https://github.com/blairham/chaos-lab/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
