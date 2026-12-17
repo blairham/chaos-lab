@@ -42,6 +42,7 @@ import (
 //	kafka.tls_insecure_skip_verify  "true": do not check certificates (a self-signed stand-in)
 //	kafka.username, kafka.password  SASL credentials
 //	kafka.sasl_mechanism            SCRAM-SHA-512 (the default, MSK's), SCRAM-SHA-256 or PLAIN
+//	kafka.broker_map                advertised name=<namespace>/<service>[:<port>],... (brokermap.go)
 //
 // Any tls_* key turns TLS on. MSK's IAM authentication is not supported.
 //
@@ -59,9 +60,11 @@ import (
 //
 // TLS still checks the advertised name, not 127.0.0.1. A broker that
 // advertises anything else (localhost, an external name) cannot be reached
-// this way; the endpoint then never answers and kafka-admin is not offered,
-// with the address in the reason. With a direct bootstrap the advertised names
-// are dialed as they are, as any client in the same network would.
+// this way, unless kafka.broker_map names the Service that answers for it
+// (brokermap.go); the endpoint then never answers and kafka-admin is not
+// offered, with the address in the reason. With a direct bootstrap the
+// advertised names are dialed as they are, as any client in the same network
+// would, again except those kafka.broker_map names.
 
 // kafkaForward prefixes a broker's port-forward key in Target.forwards; the
 // advertised address follows it.
@@ -79,6 +82,7 @@ const defaultConsumeTimeout = 8 * time.Second
 type kafkaClient struct {
 	dialErr error
 	cl      *kgo.Client
+	brokers brokerMap
 	ns      string
 	opts    []kgo.Opt
 	seeds   []string
@@ -108,7 +112,11 @@ func (t *Target) kafkaSource(ctx context.Context) (*kafkaClient, error) {
 	if ep == "" {
 		return nil, errNoEndpoint(chaos.EndpointKafka)
 	}
-	set, err := parseSettings(eps, chaos.EndpointKafka, "sasl_mechanism")
+	set, err := parseSettings(eps, chaos.EndpointKafka, "sasl_mechanism", brokerMapKey)
+	if err != nil {
+		return nil, err
+	}
+	brokers, err := parseBrokerMap(eps[chaos.EndpointKafka+"."+brokerMapKey])
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +128,7 @@ func (t *Target) kafkaSource(ctx context.Context) (*kafkaClient, error) {
 	if err != nil {
 		return nil, err
 	}
+	kc.brokers = brokers
 	kc.opts = append([]kgo.Opt{
 		kgo.SeedBrokers(kc.seeds...),
 		kgo.Dialer(func(ctx context.Context, _, host string) (net.Conn, error) { return kc.dial(ctx, t, set, host) }),
@@ -168,7 +177,11 @@ func (t *Target) kafkaSeeds(ctx context.Context, ep string) (*kafkaClient, error
 func (kc *kafkaClient) dial(ctx context.Context, t *Target, set clientSettings, host string) (net.Conn, error) {
 	var conn net.Conn
 	var err error
-	if kc.direct {
+	if a, mapped := kc.brokers.route(host); mapped {
+		conn, err = t.dialForwarded(ctx, kafkaForward+host, func(ctx context.Context) (podTarget, error) {
+			return t.mappedTarget(ctx, host, a)
+		})
+	} else if kc.direct {
 		conn, err = dialTCP(ctx, host)
 	} else {
 		conn, err = t.dialBroker(ctx, kc.ns, host)
@@ -383,12 +396,17 @@ func (t *Target) KafkaBootstrap(ctx context.Context, _ *chaos.Empty) (*chaos.Str
 	if err != nil {
 		return nil, err
 	}
-	if kc.direct {
-		return &chaos.StringReply{Value: strings.Join(kc.seeds, ",")}, nil
-	}
 	addrs := make([]string, 0, len(kc.seeds))
 	for _, s := range kc.seeds {
+		a, mapped := kc.brokers.route(s)
+		if kc.direct && !mapped {
+			addrs = append(addrs, s)
+			continue
+		}
 		addr, err := t.liveForward(ctx, kafkaForward+s, func(ctx context.Context) (podTarget, error) {
+			if mapped {
+				return t.mappedTarget(ctx, s, a)
+			}
 			return t.brokerTarget(ctx, kc.ns, s)
 		})
 		if err != nil {

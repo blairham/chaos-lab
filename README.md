@@ -140,7 +140,8 @@ chaos-lab run -s CPUStressStaysReady --set component=api \
   `-endpoint redis=<host:port>` (Amazon MSK and ElastiCache, or stand-ins at the same names), or
   `<namespace>/<service>:<port>` for one in the cluster, reached by port-forward. TLS and credentials
   are endpoint keys beside them (`kafka.tls`, `kafka.username`, `redis.password`, ...; listed in
-  [AGENTS.md](AGENTS.md)). Scenarios that need one are skipped when it does not answer.
+  [AGENTS.md](AGENTS.md)). A stand-in whose brokers advertise AWS names only the cluster's DNS answers
+  takes `kafka.broker_map=<advertised host>=<namespace>/<service>,...`, and is then reached at those names. Scenarios that need one are skipped when it does not answer.
 - **Network, stress and disk faults** need Chaos Mesh already in the cluster. Without it they are
   skipped, and HardKill deletes pods instead of killing their containers.
 

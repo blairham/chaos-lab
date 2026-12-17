@@ -278,6 +278,7 @@ either prefix is an error, so a typo is never a silent plaintext client:
 | `tls_insecure_skip_verify` | `true`: no certificate check (self-signed stand-ins) |
 | `username`, `password` | Redis: the ACL user and AUTH token. Kafka: SASL credentials. |
 | `sasl_mechanism` (kafka only) | `SCRAM-SHA-512` (default, MSK's), `SCRAM-SHA-256` or `PLAIN` |
+| `broker_map` (kafka only) | `<advertised host>[:<port>]=<namespace>/<service>[:<port>],...`: the Service that answers for each broker name (see below) |
 
 Not supported: MSK IAM auth, and Redis cluster mode (several shards behind a configuration endpoint).
 **Each capability is advertised only when its endpoint answered** when the Target started (Redis PING;
@@ -295,7 +296,13 @@ With an in-cluster bootstrap, the Target's dialer resolves every advertised addr
 server and forwards to it: a pod IP (in the bootstrap's namespace), `<pod>.<service>.<ns>.svc[.cluster.local]`,
 `<service>.<ns>[.svc...]`, `<service>`, or `<pod>.<service>`. Anything else (`localhost`, an external
 name) is reported, with the address, as the reason `kafka-admin` is not offered. With a direct bootstrap
-the advertised names are dialed as they are. **KafkaBootstrap** returns, for an in-cluster bootstrap,
+the advertised names are dialed as they are. **`kafka.broker_map`** (`brokermap.go`) is for a stand-in
+that advertises names only the cluster's DNS rewrites, such as kind-aws's MSK stand-in at
+`b-1.<cluster>...amazonaws.com`: a bootstrap server or advertised address whose host is in the map
+(case-insensitively; an entry with a port matches only that port and wins) is reached through a forward
+to a Running pod of the mapped Service, on the mapped port or else the advertised one, whether the
+bootstrap is direct or in-cluster. TLS still checks the advertised name. So a provider hands over the same
+bootstrap servers a client in AWS uses, plus the map. **KafkaBootstrap** returns, for an in-cluster or mapped bootstrap,
 local forwards of the seeds: a scenario's own client reaches the bootstrap through them but not brokers
 by their advertised names, and it gets no TLS or SASL settings.
 
@@ -311,8 +318,7 @@ waiting reason, else its latest warning event. A vcluster refuses a pod its host
 pod security) only through a `SyncError` event, with the pod Pending forever, so this is the only place
 that refusal surfaces.
 
-**Not yet**: soak runs, and providers handing over Kafka and Redis endpoints (kind-compose-provider
-wiring the kind-aws stand-ins is a later phase). Port-forward has run against real kind clusters (the kind-compose-provider
+**Not yet**: soak runs. Port-forward has run against real kind clusters (the kind-compose-provider
 e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
 build tag `integration`, run by `make integration` and `integration.yml`).
 
