@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/blairham/chaos-lab/compare/v0.2.1...v0.3.0) (2026-12-17)
+
+
+### Added
+
+* match container usage by container ID, and say why a pod is stuck ([#39](https://github.com/blairham/chaos-lab/issues/39)) ([a0c04a9](https://github.com/blairham/chaos-lab/commit/a0c04a993e9c0ad1ee6470cefb3274d053f80a76))
+
 ## [0.2.1](https://github.com/blairham/chaos-lab/compare/v0.2.0...v0.2.1) (2026-12-17)
 
 
