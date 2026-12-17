@@ -24,6 +24,7 @@ type AttachOptions struct {
 	Kubeconfig  string   `long:"kubeconfig"`
 	Namespace   string   `long:"namespace"`
 	Prometheus  string   `long:"prometheus"`
+	Endpoints   []string `long:"endpoint"`
 	Components  []string `long:"component"`
 	Ports       []string `long:"port"`
 	Workloads   []string `long:"workload"`
@@ -68,6 +69,15 @@ const attachOptionsUsage = `
     must scrape the kubelets' cAdvisor metrics. Without it, scenarios that
     need container-usage are skipped.
 
+  -endpoint=<key>=<value>
+    An entry of the environment's endpoints. Repeatable. kafka=<servers> and
+    redis=<address> are what the Kafka and Redis primitives reach: host:port,
+    or <namespace>/<service>:<port> by port-forward (kafka takes a
+    comma-separated list). Their TLS and credentials go beside them:
+    kafka.tls=true, kafka.username=..., redis.password=... (see the kube
+    Target's documentation for every key). Prefer -environment for a
+    password: a flag is visible to other users of this machine.
+
   -kubelet-usage
     Without -prometheus, read container CPU and memory from each node's
     kubelet. Needs get on nodes/proxy, which can run commands in any pod: for
@@ -97,6 +107,16 @@ func (o AttachOptions) descriptor() (*chaos.EnvironmentDescriptor, error) {
 			env.Endpoints = map[string]string{}
 		}
 		env.Endpoints[chaos.EndpointPrometheus] = o.Prometheus
+	}
+	for _, e := range o.Endpoints {
+		k, v, ok := strings.Cut(e, "=")
+		if !ok || k == "" || v == "" {
+			return nil, fmt.Errorf("-endpoint %q: want <key>=<value>", e)
+		}
+		if env.Endpoints == nil {
+			env.Endpoints = map[string]string{}
+		}
+		env.Endpoints[k] = v
 	}
 	env.KubeletUsage = env.GetKubeletUsage() || o.Kubelet
 	env.CapabilityNames = append(env.CapabilityNames, o.Caps...)

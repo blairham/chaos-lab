@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
@@ -49,7 +50,11 @@ var BuiltinCaps = []string{
 // DetectedCaps are the capabilities New looks for in the environment: Info
 // advertises each only when it is really there. A run attached to an
 // environment nobody promised anything about waits for that answer.
-var DetectedCaps = []string{chaos.CapChaosMesh, chaos.CapContainerUsage}
+var DetectedCaps = []string{chaos.CapChaosMesh, chaos.CapContainerUsage, chaos.CapKafkaAdmin, chaos.CapRedis}
+
+// answered are the capabilities Info offers only when this Target found what
+// they need: an environment's own claim of one is ignored.
+var answered = []string{chaos.CapContainerUsage, chaos.CapKafkaAdmin, chaos.CapRedis}
 
 // defaultReadyPath is HttpReady's path when a component names none.
 const defaultReadyPath = "/ready"
@@ -69,7 +74,14 @@ type Target struct {
 	promMatch   promMatch
 	// usageCheck bounds how long New waits for the environment's own
 	// containers to show up in the usage source.
-	usageCheck   time.Duration
+	usageCheck time.Duration
+	// brokerCheck bounds how long New waits for the Kafka and Redis
+	// endpoints to answer.
+	brokerCheck  time.Duration
+	redis        *redis.Client // nil: no redis capability, for redisErr
+	redisErr     error
+	kafka        *kafkaClient // nil: no kafka-admin capability, for kafkaErr
+	kafkaErr     error
 	env          *chaos.EnvironmentDescriptor
 	restCfg      *rest.Config
 	forwards     map[string]*openForward
@@ -127,7 +139,23 @@ func New(ctx context.Context, env *chaos.EnvironmentDescriptor) (*Target, error)
 		slog.InfoContext(ctx, "container usage is unavailable", "reason", err)
 	}
 	t.usage = usage
+	t.detectBrokers(ctx)
 	return t, nil
+}
+
+// detectBrokers connects to the environment's Kafka and Redis, side by side,
+// and keeps each client that answered. An endpoint that is named and does not
+// answer is logged with the reason; one that is not named is not.
+func (t *Target) detectBrokers(ctx context.Context) {
+	var wg sync.WaitGroup
+	wg.Go(func() { t.redis, t.redisErr = t.redisSource(ctx) })
+	wg.Go(func() { t.kafka, t.kafkaErr = t.kafkaSource(ctx) })
+	wg.Wait()
+	for name, err := range map[string]error{chaos.EndpointRedis: t.redisErr, chaos.EndpointKafka: t.kafkaErr} {
+		if err != nil && t.env.GetEndpoints()[name] != "" {
+			slog.InfoContext(ctx, name+" is unavailable", "reason", err)
+		}
+	}
 }
 
 func newWithClient(env *chaos.EnvironmentDescriptor, cs kubernetes.Interface) *Target {
@@ -135,12 +163,20 @@ func newWithClient(env *chaos.EnvironmentDescriptor, cs kubernetes.Interface) *T
 		env: env, cs: cs, forwards: map[string]*openForward{},
 		killPoll: killPoll, killTimeout: killTimeout,
 		chaosPoll: chaosPoll, chaosTimeout: chaosTimeout,
-		usageCheck: usageCheck,
+		usageCheck: usageCheck, brokerCheck: brokerCheck,
 	}
 }
 
-// Close stops every port-forward the Target opened.
+// Close closes the Kafka and Redis clients and stops every port-forward the
+// Target opened.
 func (t *Target) Close() {
+	// Before taking the lock: a client's dialer may be waiting on it.
+	if t.redis != nil {
+		_ = t.redis.Close() //nolint:errcheck // nothing to do about it
+	}
+	if t.kafka != nil {
+		t.kafka.cl.Close()
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.closed = true
@@ -151,8 +187,8 @@ func (t *Target) Close() {
 }
 
 // Info reports the Target's capabilities: the built-in ones, chaos-mesh when
-// the cluster serves it, container-usage when a source answers, and the
-// environment's.
+// the cluster serves it, container-usage, kafka-admin and redis when their
+// source answered, and the environment's.
 func (t *Target) Info(context.Context, *chaos.Empty) (*chaos.TargetInfo, error) {
 	extra := append([]string(nil), BuiltinCaps...)
 	if t.chaosMesh {
@@ -161,9 +197,15 @@ func (t *Target) Info(context.Context, *chaos.Empty) (*chaos.TargetInfo, error) 
 	if t.usage != nil {
 		extra = append(extra, chaos.CapContainerUsage)
 	}
+	if t.kafka != nil {
+		extra = append(extra, chaos.CapKafkaAdmin)
+	}
+	if t.redis != nil {
+		extra = append(extra, chaos.CapRedis)
+	}
 	for _, c := range t.env.GetCapabilityNames() {
 		// Only a source that answered offers it, whatever the environment says.
-		if c != chaos.CapContainerUsage {
+		if !slices.Contains(answered, c) {
 			extra = append(extra, c)
 		}
 	}

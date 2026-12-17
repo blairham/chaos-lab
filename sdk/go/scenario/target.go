@@ -243,6 +243,53 @@ func (t *Target) DeleteTopics(ctx context.Context, topics ...string) error {
 	return err
 }
 
+// ConsumeKafkaSince reports whether a record timestamped at or after since,
+// whose value contains substr ("" matches any), arrives on topic within
+// timeout. Records already on the topic count, so take since before the
+// action whose record you expect. false after the timeout is an answer, not
+// an error. timeout must be positive: the wire's zero means the host's
+// default, which a scenario should not depend on.
+func (t *Target) ConsumeKafkaSince(
+	ctx context.Context, topic string, since time.Time, substr string, timeout time.Duration,
+) (bool, error) {
+	req, err := consumeRequest(topic, since, substr, timeout)
+	if err != nil {
+		return false, err
+	}
+	r, err := t.cli.ConsumeKafkaSince(ctx, req)
+	if err != nil {
+		return false, err
+	}
+	return r.GetValue(), nil
+}
+
+func consumeRequest(
+	topic string,
+	since time.Time,
+	substr string,
+	timeout time.Duration,
+) (*chaos.KafkaConsumeReq, error) {
+	if timeout < time.Millisecond {
+		return nil, fmt.Errorf("timeout %s: want at least a millisecond", timeout)
+	}
+	return &chaos.KafkaConsumeReq{
+		Topic: topic, SinceUnixNanos: since.UnixNano(), Substr: substr, TimeoutMs: timeout.Milliseconds(),
+	}, nil
+}
+
+// KafkaBootstrap returns bootstrap servers this machine reaches, for a
+// scenario that drives its own Kafka client. Against an in-cluster broker
+// they are local port-forwards, and a client that then follows the metadata
+// to the brokers' advertised names cannot reach them; the Target's own
+// primitives can. TLS and SASL settings are not included.
+func (t *Target) KafkaBootstrap(ctx context.Context) (string, error) {
+	r, err := t.cli.KafkaBootstrap(ctx, &chaos.Empty{})
+	if err != nil {
+		return "", err
+	}
+	return r.GetValue(), nil
+}
+
 // ExecResult is the outcome of Target.Exec — the process exit code and captured
 // output. A non-zero ExitCode is NOT an error; check it in the scenario.
 type ExecResult struct {

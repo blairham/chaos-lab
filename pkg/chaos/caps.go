@@ -30,11 +30,25 @@ const (
 	// as the platform measures them" (ContainerUsage). String-only, like
 	// CapExec.
 	CapContainerUsage = "container-usage"
+
+	// CapRedis is "this target can read and write the environment's Redis"
+	// (RedisSet, RedisSAdd, RedisScan). String-only, like CapExec. Kafka's
+	// primitives go by CapKafkaAdmin.
+	CapRedis = "redis"
 )
 
 // EndpointPrometheus is the EnvironmentDescriptor.endpoints key of the
 // Prometheus ContainerUsage reads.
 const EndpointPrometheus = "prometheus"
+
+// EndpointKafka and EndpointRedis are the EnvironmentDescriptor.endpoints keys
+// of the Kafka bootstrap servers and the Redis server the Kafka and Redis
+// primitives use. Their settings (TLS, credentials) are keys beside them,
+// "kafka.tls", "redis.password" and so on; the kube Target documents them.
+const (
+	EndpointKafka = "kafka"
+	EndpointRedis = "redis"
+)
 
 // capabilityNames maps the deprecated enum onto the canonical strings, so
 // older SDKs/bridges that still emit enum values gate identically against

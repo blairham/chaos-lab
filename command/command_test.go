@@ -84,6 +84,7 @@ func TestAttachDescriptorFromFlags(t *testing.T) {
 		Workloads:  []string{"api=deploy/api", "db=sts/postgres"},
 		Caps:       []string{"kafka-admin"},
 		Prometheus: "monitoring/prometheus:9090",
+		Endpoints:  []string{"kafka=data/kafka:9092", "redis.tls=true"},
 		Kubelet:    true,
 	}.descriptor()
 	if err != nil {
@@ -103,8 +104,14 @@ func TestAttachDescriptorFromFlags(t *testing.T) {
 	if env.GetEndpoints()["prometheus"] != "monitoring/prometheus:9090" || !env.GetKubeletUsage() {
 		t.Errorf("usage source = %v, kubelet %t", env.GetEndpoints(), env.GetKubeletUsage())
 	}
+	if env.GetEndpoints()["kafka"] != "data/kafka:9092" || env.GetEndpoints()["redis.tls"] != "true" {
+		t.Errorf("endpoints = %v", env.GetEndpoints())
+	}
 	if !reflect.DeepEqual(env.GetCapabilityNames(), []string{"kafka-admin"}) {
 		t.Fatalf("caps = %v", env.GetCapabilityNames())
+	}
+	if _, err := (AttachOptions{Context: "c", Endpoints: []string{"kafka"}}).descriptor(); err == nil {
+		t.Error("-endpoint with no value: no error")
 	}
 }
 

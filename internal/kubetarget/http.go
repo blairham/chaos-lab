@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 
@@ -37,6 +38,10 @@ type openForward struct {
 	stop func()
 	pod  string
 	addr string
+	// namespace and uid are set for a forward liveForward checks before
+	// each use; a component's forward is checked by its requests failing.
+	namespace string
+	uid       types.UID
 }
 
 // HttpReady GETs the component's ready path and returns the status code, or 0

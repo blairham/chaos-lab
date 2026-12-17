@@ -192,6 +192,21 @@ public class TargetTests
     }
 
     [Fact]
+    public async Task ConsumeKafkaSinceCarriesSinceAndTimeout()
+    {
+        var (t, inv) = NewTarget();
+        inv.Responses["ConsumeKafkaSince"] = new Chaoslab.BoolReply { Value = true };
+        var since = DateTimeOffset.UnixEpoch.AddSeconds(1.5);
+        Assert.True(await t.ConsumeKafkaSinceAsync("orders", since, "o-1", TimeSpan.FromMilliseconds(2500)));
+        var req = (Chaoslab.KafkaConsumeReq)inv.Calls[0].Request;
+        Assert.Equal("orders", req.Topic);
+        Assert.Equal(1_500_000_000L, req.SinceUnixNanos);
+        Assert.Equal("o-1", req.Substr);
+        Assert.Equal(2500, req.TimeoutMs);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Target.ConsumeRequest("orders", since, "", TimeSpan.Zero));
+    }
+
+    [Fact]
     public void UnixNanosCountsFromTheEpoch()
     {
         Assert.Equal(0, Target.UnixNanos(DateTimeOffset.UnixEpoch));
