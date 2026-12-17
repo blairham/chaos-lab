@@ -25,6 +25,9 @@ policies:
     enabled: true
     quota:
       count/pods: 50
+      # The quota covers the host namespace, so the API's own NodePort
+      # Service counts against it; the default is 0.
+      services.nodeports: 1
 networking:
   replicateServices:
     fromHost:
