@@ -28,6 +28,7 @@ func TestEveryOptionIsInItsCommandsHelp(t *testing.T) {
 		{&ListCommand{}, PluginOptions{}},
 		{&ProvidersCommand{}, PluginOptions{}},
 		{&HistoryCommand{}, HistoryOptions{}},
+		{&ModesCommand{}, ModesOptions{}},
 	}
 	for _, tc := range cases {
 		help := tc.cmd.Help()
@@ -202,7 +203,7 @@ func TestHistoryCoverage(t *testing.T) {
 	}
 	var out strings.Builder
 	w := tabwriter.NewWriter(&out, 0, 4, 1, ' ', 0)
-	if code := writeCoverage(w, recs); code != 2 {
+	if code := writeCoverage(w, recs, runstore.Record.Backend, "BACKEND"); code != 2 {
 		t.Errorf("exit = %d, want 2: B was skipped everywhere", code)
 	}
 	if err := w.Flush(); err != nil {
@@ -216,7 +217,7 @@ func TestHistoryCoverage(t *testing.T) {
 			t.Errorf("coverage lacks %q:\n%s", want, out.String())
 		}
 	}
-	if code := writeCoverage(io.Discard, recs[:3]); code != 0 {
+	if code := writeCoverage(io.Discard, recs[:3], runstore.Record.Backend, "BACKEND"); code != 0 {
 		t.Errorf("exit = %d with A passing somewhere, want 0", code)
 	}
 }

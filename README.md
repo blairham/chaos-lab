@@ -86,6 +86,39 @@ Then `chaos-lab run -s <scenario> -provider <name>` provisions, runs and tears d
 Without a provider, `-attach` runs against something that already exists, described by flags or by
 an `-environment` YAML file.
 
+## Run modes
+
+Tell chaos-lab **how** to run, never the details. A mode is a name in the config that maps to a
+provider and its options; the provider does everything behind it (the cluster, AWS stand-ins or real
+AWS, the app, teardown). chaos-lab never interprets a mode's name or its options.
+
+```yaml
+# ./chaos-lab.yaml (see examples/chaos-lab.yaml)
+default-mode: local
+modes:
+  local:     { provider: kind-compose, options: { target: kind } }
+  remote:    { provider: kind-compose, options: { context: dev-eks } }
+  container: { provider: k3s }
+```
+
+```sh
+chaos-lab modes                                   # each mode, its provider, and whether that is found
+chaos-lab run -s HardKillRecovery -mode remote    # or no -mode: the default-mode
+chaos-lab run -s HardKillRecovery -mode local -mode-opt target=kind-ci
+chaos-lab history -coverage -by-mode              # same scenario, same verdict in every mode?
+```
+
+The config is the first of: `-config <path>`, `$CHAOS_LAB_CONFIG`, `./chaos-lab.yaml`, and
+`$XDG_CONFIG_HOME/chaos-lab/config.yaml` (`~/.config` when unset). A path you name must exist.
+
+- `-mode` conflicts with `-provider` and `-provider-opt`: it is an error, never a silent override.
+  `-mode-opt key=value` overrides one of the mode's options for a run.
+- `-provider` or `-attach` without `-mode` is the explicit form; it never reads the config, so the
+  default-mode does not apply.
+- An unknown mode, a provider that is not found, or a malformed config (an unknown key, a mode with
+  no provider, a default-mode that is not a mode) is an error and exits 1.
+- Each run records its mode beside its backend in `~/.chaos-lab/history.jsonl`.
+
 ## Remote clusters
 
 chaos-lab runs on your machine or in CI and reaches the cluster through its API server, with your
