@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/sdk/go/hostwatch"
 )
 
 // Capability is a capability a scenario requires from a target. Capabilities
@@ -152,7 +153,15 @@ func (v Verdict) toProto() *chaos.Verdict {
 // child contract the Node/Python/.NET SDKs implement). This lets a repo declare a
 // Go scenario as `command: ["go", "run", …]` (always built fresh from source,
 // with no pre-placed *-scenario binary.
+//
+// Either way the plugin exits on its own when the host that started it is gone
+// (killed without shutting it down): a run in flight has its context canceled,
+// then hooks registered with hostwatch.OnGone run, then the process exits. See
+// package hostwatch.
 func Serve(scenarios ...Scenario) {
+	// Before anything that can block: a host killed while this process starts
+	// must not leave it behind.
+	hostwatch.Start()
 	// Plugins must keep stdout clean for the go-plugin handshake; log to stderr.
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	srv := newServer(scenarios, log)
@@ -167,7 +176,7 @@ func Serve(scenarios ...Scenario) {
 		Plugins: map[string]goplugin.Plugin{
 			chaos.DispenseKey: &chaos.ScenarioPlugin{Impl: srv},
 		},
-		GRPCServer: goplugin.DefaultGRPCServer,
+		GRPCServer: hostwatch.GRPCServer,
 		Logger:     hclog.New(&hclog.LoggerOptions{Name: "scenario", Output: os.Stderr, Level: hclog.Warn}),
 	})
 }
@@ -183,7 +192,7 @@ func serveChild(sock string, srv chaos.ScenarioServer, log *slog.Logger) {
 		log.Error("child mode: listen on bridge socket", "socket", sock, "err", err)
 		os.Exit(1)
 	}
-	gs := grpc.NewServer()
+	gs := hostwatch.GRPCServer(nil)
 	chaos.RegisterScenarioServer(gs, srv)
 	log.Info("child mode: serving Scenario on bridge socket", "socket", sock)
 	if err := gs.Serve(lis); err != nil {

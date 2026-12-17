@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +39,7 @@ import (
 
 	"github.com/blairham/chaos-lab/internal/logging"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/sdk/go/hostwatch"
 )
 
 // manifest describes the external child process this bridge fronts.
@@ -52,6 +54,10 @@ func main() {
 	// Keep stdout clean for the go-plugin handshake; everything goes to stderr. The
 	// level comes from $CHAOS_LAB_LOG_LEVEL, which this process inherits from the host.
 	log := slog.New(logging.Handler(os.Stderr))
+	// A host killed without shutting the bridge down (SIGKILL) must not leave it,
+	// or the child it launched, running: from here on, a host gone is an exit,
+	// and once the child is launched, the exit kills it first.
+	hostwatch.Start()
 
 	mf, err := loadManifest()
 	if err != nil {
@@ -85,6 +91,7 @@ func main() {
 	}
 	// The host SIGKILLs us on shutdown; best-effort kill the child group on signals too.
 	go reapOnSignal(cleanup)
+	hostwatch.OnGone(func(context.Context) { cleanup() })
 
 	// Watch the child, so a child that dies before it serves (bad command, a crash
 	// at import) fails the dial at once instead of costing the full ready timeout.
@@ -104,7 +111,7 @@ func main() {
 		Plugins: map[string]goplugin.Plugin{
 			chaos.DispenseKey: &chaos.ScenarioPlugin{Impl: &forwarder{child: client}},
 		},
-		GRPCServer: goplugin.DefaultGRPCServer,
+		GRPCServer: hostwatch.GRPCServer,
 		Logger:     hclog.New(&hclog.LoggerOptions{Name: "bridge", Output: os.Stderr, Level: hclog.Warn}),
 	})
 
@@ -153,7 +160,9 @@ func launchChild(mf manifest, sock string) (*exec.Cmd, error) {
 
 // childEnv is the child's environment: ours, minus the go-plugin handshake
 // variables the host set for THIS process (the magic cookies and every PLUGIN_*
-// knob), plus the socket and the manifest's env. The child is not a go-plugin
+// knob), plus the socket, this process's pid as the child's host (so a child
+// started through a wrapper such as `dotnet run` still sees the bridge go; see
+// hostwatch.HostPIDEnv), and the manifest's env. The child is not a go-plugin
 // plugin, and a cookie it inherited would make any go-plugin binary it runs, or a
 // Go-SDK child started without the socket, try to handshake with a host that is
 // not there.
@@ -161,13 +170,13 @@ func childEnv(environ []string, sock string, extra map[string]string) []string {
 	out := make([]string, 0, len(environ)+1+len(extra))
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "PLUGIN_") ||
+		if strings.HasPrefix(k, "PLUGIN_") || k == hostwatch.HostPIDEnv ||
 			k == chaos.Handshake.MagicCookieKey || k == chaos.ExtensionHandshake.MagicCookieKey {
 			continue
 		}
 		out = append(out, kv)
 	}
-	out = append(out, "CHAOSLAB_SCENARIO_SOCKET="+sock)
+	out = append(out, "CHAOSLAB_SCENARIO_SOCKET="+sock, hostwatch.HostPIDEnv+"="+strconv.Itoa(os.Getpid()))
 	for k, v := range extra {
 		out = append(out, k+"="+v)
 	}

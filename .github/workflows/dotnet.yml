@@ -1,7 +1,9 @@
 name: .NET
 
 # Builds and tests sdk/dotnet (ChaosLab.Sdk) and builds the .NET example scenarios, so the
-# SDK cannot drift from chaos.proto or caps.go unnoticed: its tests read caps.go. Its own
+# SDK cannot drift from chaos.proto or caps.go unnoticed: its tests read caps.go. It also
+# runs internal/hostdeath with its .NET plugins: a killed host's bridge and .NET child, and a
+# killed bridge's .NET child, must exit on their own. Its own
 # workflow rather than a job in ci.yml, which only calls the shared go-ci.yml. Not a
 # required check.
 on:
@@ -12,6 +14,9 @@ on:
       - examples/scenarios/dotnet/**
       - pkg/chaos/chaos.proto
       - pkg/chaos/caps.go
+      - cmd/chaos-lab-exec-scenario/**
+      - sdk/go/hostwatch/**
+      - internal/hostdeath/**
       - .tool-versions
       - .github/workflows/dotnet.yml
   push:
@@ -42,6 +47,13 @@ jobs:
           dotnet-version: ${{ steps.dotnet.outputs.version }}
       - name: Test the SDK
         run: dotnet test sdk/dotnet/ChaosLab.Sdk.Tests
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Plugins exit when their host is killed, .NET ones included
+        env:
+          CHAOSLAB_TEST_DOTNET: "1"
+        run: go test -count=1 -v -run 'TestKilled' ./internal/hostdeath/
       - name: Build the example scenarios
         run: |
           for d in examples/scenarios/dotnet/*/; do

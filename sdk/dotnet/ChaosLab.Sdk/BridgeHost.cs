@@ -10,7 +10,11 @@ namespace ChaosLab.Sdk;
 /// </summary>
 public static class BridgeHost
 {
-    /// <summary>Serve the given scenarios. Blocks until the process is terminated.</summary>
+    /// <summary>
+    /// Serve the given scenarios. Blocks until the process is terminated, or until the bridge
+    /// that launched it is gone (see <see cref="HostWatch"/>), when a run in flight has its
+    /// token canceled and the process exits.
+    /// </summary>
     public static Task ServeAsync(params IScenario[] scenarios)
     {
         var byName = scenarios.ToDictionary(s => s.Name);
@@ -29,12 +33,14 @@ public static class BridgeHost
                     Step = new Chaoslab.Step { Text = message, TsUnixNanos = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000 },
                 });
 
-            var target = new Target(client, Emit, parameters, context.CancellationToken);
+            // The host canceling the run, or the host going away, cancels this token; the
+            // Target's waits honor it too.
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, HostWatch.Token);
+            var target = new Target(client, Emit, parameters, cts.Token);
             Verdict? verdict;
             try
             {
-                // The host cancelling the run cancels this token; the Target's waits honor it too.
-                verdict = await scenario.RunAsync(target, context.CancellationToken);
+                verdict = await scenario.RunAsync(target, cts.Token);
             }
             catch (Exception ex)
             {

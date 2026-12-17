@@ -53,6 +53,9 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
   for the three plugin kinds. Imports nothing else from this repo.
 - `sdk/go/scenario/` — Go SDK for scenario authors.
 - `sdk/go/provider/` — Go SDK for provider authors: implement `Provider`, call `Serve`.
+- `sdk/go/extension/` — `Serve` for an extension plugin.
+- `sdk/go/hostwatch/` — the parent watch every plugin runs (see *Plugin lifetime*); the serve helpers
+  and the bridge start it.
 - `sdk/go/rig/` — renders the environment a scenario declares (a `RigSpec`) into a docker-compose
   project. The only place knobs get their meaning: every provider that runs compose renders through
   it, so backends cannot drift. Unknown knobs and malformed values are errors.
@@ -69,6 +72,9 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
   capabilities, and the run's `mode` when it was started with one. Older records have only `target`;
   new fields are `omitempty` and never renamed.
 - `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
+- `internal/hostdeath/` — tests only: SIGKILL a host (and a bridge) mid-run, and signal `chaos-lab`
+  mid-discovery, and check every plugin process is gone. `testdata/` holds the host, a provider and
+  Go and .NET scenarios.
 - `sdk/dotnet/ChaosLab.Sdk/` — .NET SDK for scenario authors (`IScenario`, `Target`,
   `BridgeHost`), served to the bridge over its unix socket; `ChaosLab.Sdk.Tests/` beside it.
 - `examples/scenarios/go/`, `examples/scenarios/dotnet/` — example scenarios.
@@ -88,8 +94,9 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 ## CI/CD
 
 - `ci.yml` calls `blairham/.github`'s `go-ci.yml` (Pre-commit, Build and test on Ubuntu and macOS,
-  Fuzz); its checks report as `CI / <job>`. `dotnet.yml` builds and tests the .NET SDK and examples
-  when they, `chaos.proto` or `caps.go` change; it is not a required check. `integration.yml` runs `make integration` on every pull
+  Fuzz); its checks report as `CI / <job>`. `dotnet.yml` builds and tests the .NET SDK and examples,
+  and runs `internal/hostdeath` with its .NET plugins, when they, the bridge, `sdk/go/hostwatch`,
+  `chaos.proto` or `caps.go` change; it is not a required check. `integration.yml` runs `make integration` on every pull
   request, push to `main` and weekly; it is not a required check. `pr-title.yml` requires a Conventional Commit title.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
   pull request tags and calls `release.yml`, which runs `go-release.yml`: `chaos-lab` and
@@ -175,6 +182,33 @@ option bag, exactly as from `-provider` and `-provider-opt`, and never sees or i
   `-mode` with `-attach` attaches through the mode's provider.
 - The record's `mode` sits beside the backend; `history -coverage -by-mode` groups by it, so "same
   scenario, same verdict in every mode" reads off one line. Records without a mode group under `-`.
+
+### Plugin lifetime
+
+go-plugin stops a plugin only when the host asks (`client.Kill`). A host that dies without asking
+(SIGKILL, OOM, a closed terminal) used to leave every plugin it started running under init: one
+killed run with the 8 Go examples, the .NET one and a provider left 11 processes behind.
+
+- **Every plugin watches its host** (`sdk/go/hostwatch`, `HostWatch.cs`). Every 250ms it checks
+  whether its parent pid changed and, for a bridge's child, whether the bridge's pid
+  (`CHAOSLAB_HOST_PID`, which the bridge sets) still exists; that pid covers a child started
+  through `go run` or `dotnet run`. Once the host is gone it cancels the calls in flight (a gRPC
+  interceptor on chaos-lab's services only; go-plugin's own stdio and broker streams live as long as
+  the plugin), waits for them to return, runs the `OnGone` hooks, and exits 0, all within 30s.
+  `scenario.Serve`, `provider.Serve`, `extension.Serve`, the bridge and the .NET `BridgeServer`
+  start it before anything that can block. A process that starts as an orphan watches nothing.
+- **A provider's cleanup is `provider.Abandoner`**, optional: `Abandon(ctx)` runs after the
+  canceled calls have returned, to tear down what chaos-lab would have. A provider that runs its own
+  parent watch (k3s-provider's `WatchParent`) must move that work into `Abandon` when it takes this
+  SDK, or the SDK's exit can cut its teardown short.
+- **The bridge** kills its child's process group when the host is gone, as it does on a clean
+  shutdown; the .NET SDK's own watch covers the bridge itself being killed.
+- **chaos-lab stops its plugins on SIGINT and SIGTERM.** `Manager` tracks every plugin that
+  handshook (scenarios, extensions, providers) and `Close` stops them all at once, safely from a
+  signal handler. Until `run` arms its own handler, which cancels the run so Teardown runs,
+  `stopPluginsOnSignal` closes the manager and exits 130 or 143; `list` and `providers` keep it
+  armed throughout. A plugin still handshaking when the signal arrives is not tracked yet and exits
+  by its own watch.
 
 ### The domain-free host
 
@@ -322,7 +356,7 @@ that refusal surfaces.
 e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
 build tag `integration`, run by `make integration` and `integration.yml`).
 
-SDKs: Go (scenario and provider) and .NET (scenario, `sdk/dotnet/ChaosLab.Sdk`). The .NET SDK's
+SDKs: Go (scenario, provider and extension) and .NET (scenario, `sdk/dotnet/ChaosLab.Sdk`). The .NET SDK's
 helpers mirror the Go SDK's, including the component-scoped Chaos Mesh faults and the Kafka and
 Redis primitives (`ConsumeKafkaSince`, `KafkaBootstrap`, the `Redis` capability), and its tests read
 `caps.go`, so its capability constants cannot drift. The Node and Python scenario SDKs are not
@@ -333,6 +367,8 @@ ported yet; they speak this same wire.
 - Deterministic or it is not a test: wait for a state, never an interval.
 - A test is evidence only if it fails when the behavior is wrong. Break the line, watch it go red.
 - Locally run only the package you changed (`go test ./internal/host/`); CI runs the rest.
+- `internal/hostdeath` builds a host and its plugins and kills them; its .NET cases run with
+  `CHAOSLAB_TEST_DOTNET=1` (`dotnet.yml` sets it), the Go ones everywhere.
 
 ## Documentation
 

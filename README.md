@@ -83,6 +83,27 @@ func main() { provider.Serve(myProvider{}) }
 
 Then `chaos-lab run -s <scenario> -provider <name>` provisions, runs and tears down.
 
+### When chaos-lab is killed
+
+A plugin outlives a host that dies without shutting it down (`kill -9`, the OOM killer, a closed
+terminal) only until it notices: every plugin served through the SDKs (`scenario.Serve`,
+`provider.Serve`, `extension.Serve`, the `chaos-lab-exec-scenario` bridge and the .NET SDK) checks
+its parent every 250ms, and once the host is gone it cancels its calls in flight and exits. A
+provider that holds environments implements `provider.Abandoner` to tear them down first, since
+chaos-lab will not call Teardown:
+
+```go
+func (p *myProvider) Abandon(ctx context.Context) {
+	for _, id := range p.held() {
+		_ = p.Teardown(ctx, &provider.TeardownRequest{RunId: id}, nopProgress{})
+	}
+}
+```
+
+Other cleanup goes in `hostwatch.OnGone` (Go) or `HostWatch.OnGone` (.NET). A plugin that calls
+go-plugin's `Serve` itself calls `hostwatch.Start()` first. On SIGINT or SIGTERM, chaos-lab stops
+its plugins itself: mid-run it cancels the run and tears the environment down first.
+
 Without a provider, `-attach` runs against something that already exists, described by flags or by
 an `-environment` YAML file.
 

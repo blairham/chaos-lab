@@ -65,7 +65,12 @@ public delegate Task RunHandler(
 /// </summary>
 public static class BridgeServer
 {
-    /// <summary>Serve the given scenarios using the supplied runner. Blocks until terminated.</summary>
+    /// <summary>
+    /// Serve the given scenarios using the supplied runner. Blocks until terminated. The
+    /// process exits on its own when the bridge that launched it is gone; see
+    /// <see cref="HostWatch"/>. A runner's <c>context.CancellationToken</c> is not canceled
+    /// then: link it with <see cref="HostWatch.Token"/>, as <see cref="BridgeHost"/> does.
+    /// </summary>
     public static async Task ServeAsync(IReadOnlyList<ScenarioDescriptor> descriptors, RunHandler runner)
     {
         var socket = Environment.GetEnvironmentVariable("CHAOSLAB_SCENARIO_SOCKET");
@@ -75,6 +80,10 @@ public static class BridgeServer
             Environment.Exit(1);
             return;
         }
+
+        // Before anything that can block: a bridge killed while this process starts must not
+        // leave it behind.
+        HostWatch.Start();
 
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders(); // keep output clean; the bridge routes it to stderr
@@ -203,6 +212,7 @@ internal sealed class RawScenarioService : Chaoslab.Scenario.ScenarioBase
         // context.CancellationToken fires when the host cancels the run; the runner hands it
         // to the scenario.
         var client = new Chaoslab.Target.TargetClient(channel);
+        using var tracked = HostWatch.Track();
         await _catalog.Runner(request.Scenario, request.Params, client, responseStream, context);
     }
 

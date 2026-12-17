@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -46,12 +47,15 @@ func TestChildEnvStripsTheGoPluginHandshake(t *testing.T) {
 		"PLUGIN_PROTOCOL_VERSIONS=1",
 		"PLUGIN_UNIX_SOCKET_DIR=/tmp/x",
 		"CHAOS_LAB_LOG_LEVEL=debug",
+		// Inherited from some other bridge: the child's host is this one.
+		"CHAOSLAB_HOST_PID=1234",
 	}
 	got := childEnv(in, "/s.sock", map[string]string{"CHAOSLAB_PROTO": "/p.proto"})
 	want := []string{
 		"HOME=/home/me",
 		"CHAOS_LAB_LOG_LEVEL=debug",
 		"CHAOSLAB_SCENARIO_SOCKET=/s.sock",
+		"CHAOSLAB_HOST_PID=" + strconv.Itoa(os.Getpid()),
 		"CHAOSLAB_PROTO=/p.proto",
 	}
 	if !slices.Equal(got, want) {

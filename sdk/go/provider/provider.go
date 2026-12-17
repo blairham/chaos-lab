@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/sdk/go/hostwatch"
 )
 
 // These types are re-exported so a provider need not import pkg/chaos.
@@ -61,17 +62,38 @@ type Provider interface {
 	Teardown(ctx context.Context, req *TeardownRequest, p Progress) error
 }
 
+// Abandoner is implemented by a Provider that has cleanup to do when the host
+// dies without shutting it down (SIGKILL, the OOM killer): chaos-lab never
+// calls Teardown then, so a provider that holds environments tears them down
+// here, as chaos-lab would have. It is optional; a Provider without it simply
+// exits.
+//
+// Serve calls Abandon once, after every call in flight has had its context
+// canceled and returned, and exits when it returns or when ctx ends
+// (hostwatch.CleanupTimeout).
+type Abandoner interface {
+	Abandon(ctx context.Context)
+}
+
 // ErrNotSupported is returned by an operation a provider does not offer.
 var ErrNotSupported = errors.New("not supported by this provider")
 
 // Serve runs p as a go-plugin provider plugin. Call it from main().
+//
+// The plugin exits on its own when the host that started it is gone: calls in
+// flight have their contexts canceled, then p's Abandon runs if p is an
+// Abandoner, then the process exits. See package hostwatch.
 func Serve(p Provider) {
+	if a, ok := p.(Abandoner); ok {
+		hostwatch.OnGone(a.Abandon)
+	}
+	hostwatch.Start()
 	goplugin.Serve(&goplugin.ServeConfig{
 		HandshakeConfig: chaos.ProviderHandshake,
 		Plugins: map[string]goplugin.Plugin{
 			chaos.ProviderDispenseKey: &chaos.EnvironmentPlugin{Impl: NewServer(p)},
 		},
-		GRPCServer: goplugin.DefaultGRPCServer,
+		GRPCServer: hostwatch.GRPCServer,
 	})
 }
 
