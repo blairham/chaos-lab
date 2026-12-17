@@ -39,7 +39,14 @@ type openForward struct {
 	addr string
 }
 
-// HttpReady GETs the component's ready path and returns the status code.
+// HttpReady GETs the component's ready path and returns the status code, or 0
+// when the component cannot be reached right now: no Running pod, a forward
+// that will not open, a refused or dropped connection. That is the normal
+// state while a killed component restarts, and "not ready" is an answer, so a
+// scenario polling for readiness keeps polling instead of failing; k5's Target
+// answered 0 there too, on the same wire. A mistake in the request or the
+// environment (an unknown component, no HTTP port) is still an error, and so
+// is a canceled run.
 //
 //nolint:revive // the name is the generated chaos.TargetServer method's
 func (t *Target) HttpReady(ctx context.Context, req *chaos.Component) (*chaos.HttpCode, error) {
@@ -53,9 +60,23 @@ func (t *Target) HttpReady(ctx context.Context, req *chaos.Component) (*chaos.Ht
 	}
 	resp, err := t.HttpRequest(ctx, &chaos.HttpReq{Method: http.MethodGet, Component: req.GetComponent(), Path: path})
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil || configError(err) {
+			return nil, err
+		}
+		return &chaos.HttpCode{Code: 0}, nil
 	}
 	return &chaos.HttpCode{Code: resp.GetCode()}, nil
+}
+
+// configError reports an error that no amount of waiting fixes: the request
+// or the environment's descriptor is wrong.
+func configError(err error) bool {
+	switch status.Code(err) {
+	case codes.InvalidArgument, codes.FailedPrecondition:
+		return true
+	default:
+		return false
+	}
 }
 
 // HttpRequest sends a request to the component through a port-forward. With

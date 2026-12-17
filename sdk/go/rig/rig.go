@@ -25,6 +25,8 @@
 //	cpu_limit      CPUs, as 0.5 or 500m
 //	cpu_request    CPUs reserved, the same way
 //	http_port      the container port the HTTP primitives use
+//	extra_ports    more container ports the component serves, 9401,9500,...
+//	               (other services dial them by service name)
 //	ready_path     the path HttpReady asks for
 //
 // Anything else is an error: a knob that did nothing would leave the scenario
@@ -158,6 +160,7 @@ var setters = map[string]func(*knobs, string) error{
 	"cpu_limit":   func(k *knobs, v string) (err error) { k.deploy().Limits, err = parseCPUs(v); return err },
 	"cpu_request": func(k *knobs, v string) (err error) { k.deploy().Reservations, err = parseCPUs(v); return err },
 	"http_port":   (*knobs).httpPort,
+	"extra_ports": (*knobs).extraPorts,
 	"ready_path":  (*knobs).readyPath,
 }
 
@@ -381,8 +384,25 @@ func (k *knobs) httpPort(v string) error {
 	}
 	k.comp.HTTPPort = int32(n) //nolint:gosec // parsed as 16 bits
 	// Exposed, not published: every run would fight over one host port.
-	k.svc.Expose = []string{v}
+	k.expose(v)
 	return nil
+}
+
+func (k *knobs) extraPorts(v string) error {
+	for _, p := range splitList(v) {
+		if n, err := strconv.ParseUint(p, 10, 16); err != nil || n == 0 {
+			return fmt.Errorf("%q: want port numbers, comma-separated", p)
+		}
+		k.expose(p)
+	}
+	return nil
+}
+
+// expose adds a container port once.
+func (k *knobs) expose(port string) {
+	if !slices.Contains(k.svc.Expose, port) {
+		k.svc.Expose = append(k.svc.Expose, port)
+	}
 }
 
 func (k *knobs) readyPath(v string) error {

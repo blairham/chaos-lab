@@ -232,3 +232,25 @@ func TestRenderingIsStable(t *testing.T) {
 		}
 	}
 }
+
+// extra_ports adds the other ports a component serves beside its HTTP one,
+// whichever order the knobs are applied in.
+func TestExtraPortsAreExposedBesideTheHTTPPort(t *testing.T) {
+	_, doc := render(t, spec(map[string]string{
+		"sim.image": "x", "sim.http_port": "8080", "sim.extra_ports": "10341, 10340,8080",
+	}, "sim"))
+	got := list(t, svc(t, doc, "sim")["expose"])
+	want := []any{"10341", "10340", "8080"}
+	if len(got) != len(want) {
+		t.Fatalf("expose = %v, want %v (each port once)", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("expose = %v, want %v", got, want)
+		}
+	}
+	if _, err := rig.Compose(spec(map[string]string{"a.image": "x", "a.extra_ports": "10341,tcp"}, "a"),
+		rig.Options{BaseDir: "/work"}); err == nil || !strings.Contains(err.Error(), "a.extra_ports") {
+		t.Errorf("a bad extra port: %v", err)
+	}
+}
