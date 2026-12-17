@@ -1,0 +1,30 @@
+# The parity check's modes. Everything a mode's provider can be given the same
+# is the same: the compose file, the ports and the stand-ins (run.sh). Paths
+# resolve against the repository root, where run.sh runs chaos-lab.
+modes:
+  # A k3s cluster in one container per run.
+  container:
+    provider: k3s
+    options:
+      file: test/parity/compose.yaml
+      http-port.web: 80
+      ready-path.web: /
+  # A vcluster per run on a kind-aws cluster the provider creates.
+  local:
+    provider: kind-compose
+    options:
+      cluster: parity-local
+      file: test/parity/compose.yaml
+      http-port.web: 80
+      ready-path.web: /
+  # A vcluster per run on a cluster that exists already (remote.sh stands in for
+  # its owner) and is named only by its context. Its Prometheus is its owner's
+  # too, so it has to be named.
+  remote:
+    provider: kind-compose
+    options:
+      context: kind-parity-remote
+      prometheus-endpoint: monitoring/prometheus:web
+      file: test/parity/compose.yaml
+      http-port.web: 80
+      ready-path.web: /

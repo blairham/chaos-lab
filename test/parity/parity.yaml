@@ -1,0 +1,19 @@
+# What the parity check (.github/workflows/parity.yml) compares: every scenario
+# must PASS in every mode. `chaos-lab history -coverage -by-mode -parity` reads it.
+modes: [container, local, remote]
+scenarios:
+  - HardKillRecovery
+  - CPUStressStaysReady
+  - RedisRoundTrip
+  - KafkaRoundTrip
+  - DeclaredEnvironmentRecovery
+
+# Where a mode legitimately differs, say so here, with the reason:
+#
+#   - scenario: CPUStressStaysReady
+#     mode: remote
+#     status: SKIP   # or FAIL
+#     reason: why this cannot be the same, with a link to its issue
+#
+# An entry whose difference no longer happens fails the check, so it goes away.
+differences: []

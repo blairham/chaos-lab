@@ -64,6 +64,9 @@ func New(dir string) *Store {
 	return &Store{path: filepath.Join(dir, "history.jsonl")}
 }
 
+// Open returns a Store backed by the history file at path.
+func Open(path string) *Store { return &Store{path: path} }
+
 // DefaultDir is ~/.chaos-lab (falls back to the working dir's .chaos-lab).
 func DefaultDir() string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {

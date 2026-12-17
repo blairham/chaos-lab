@@ -1,0 +1,11 @@
+# The app the parity check's scenarios hit, the same file in every mode.
+services:
+  web:
+    image: nginx:1.27-alpine
+    restart: always
+    ports: ["8080:80"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 2s
+      retries: 15
+    deploy: {replicas: 2}

@@ -1,0 +1,20 @@
+# The stand-ins the Redis and Kafka scenarios use, the same file in every mode:
+# an ElastiCache replication group with TLS and an AUTH token, and a two-broker
+# MSK cluster with SASL/SCRAM. The credentials are the check's own.
+elasticache:
+  - primaryEndpoint: master.parity.abc123.use1.cache.amazonaws.com
+    engine: valkey
+    engineVersion: "8.0"
+    transitEncryptionEnabled: true
+    authToken: parity-parity-parity
+msk:
+  - clusterName: parity
+    kafkaVersion: "3.9.x.kraft"
+    brokers:
+      - b-1.parity.abc123.c2.kafka.us-east-1.amazonaws.com
+      - b-2.parity.abc123.c2.kafka.us-east-1.amazonaws.com
+    clientAuthentication:
+      sasl: {scram: true}
+    scramSecrets:
+      - username: parity
+        password: parity-parity
