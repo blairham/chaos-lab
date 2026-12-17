@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,12 +29,19 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/blairham/chaos-lab/internal/runstore"
 )
 
 // exitDeadline is how long the plugins get to notice the host is gone and
 // exit. The SDKs check every 250ms; the rest is cleanup and scheduling slack
 // on a loaded CI runner.
 const exitDeadline = 3 * time.Second
+
+// providerDeathDeadline is how long chaos-lab gets to give up a run whose
+// provider was killed: the cancel is immediate, and stopping the other plugins
+// takes a few seconds at most.
+const providerDeathDeadline = 10 * time.Second
 
 func TestKilledHostLeavesNoPlugins(t *testing.T) {
 	dotnet := os.Getenv("CHAOSLAB_TEST_DOTNET") == "1"
@@ -178,6 +187,106 @@ func TestSignaledHostStopsItsPlugins(t *testing.T) {
 				t.Error("the provider ran Abandon: chaos-lab left it to find its host gone instead of stopping it")
 			}
 		})
+	}
+}
+
+// TestKilledProviderFailsTheRun SIGKILLs the provider under a scenario that
+// would wait forever. chaos-lab must give the run up at once, as an
+// environment error that says how the provider died, though a child of the
+// provider still holds its stdout and stderr open.
+func TestKilledProviderFailsTheRun(t *testing.T) {
+	tmp := t.TempDir()
+	plugins := filepath.Join(tmp, "plugins")
+	markers := filepath.Join(tmp, "markers")
+	for _, d := range []string{plugins, markers} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(tmp, "chaos-lab")
+	goBuild(t, bin, "../../cmd/chaos-lab")
+	goBuild(t, filepath.Join(plugins, "block-provider"), "./testdata/provider")
+	goBuild(t, filepath.Join(plugins, "running-scenario"), "./testdata/scenario")
+
+	// An API server with nothing in it: enough for the Target to start.
+	api := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(api.Close)
+	kubeconfig := filepath.Join(tmp, "kubeconfig")
+	if err := os.WriteFile(kubeconfig, fmt.Appendf(nil, `apiVersion: v1
+kind: Config
+clusters: [{name: fake, cluster: {server: %q}}]
+contexts: [{name: fake, context: {cluster: fake}}]
+`, api.URL), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), bin, "run", "-s", "running", "-provider", "block", "-plugin-dir", plugins)
+	cmd.Env = append(os.Environ(), "CHAOSLAB_TEST_MARKERS="+markers, "CHAOSLAB_TEST_KUBECONFIG="+kubeconfig,
+		"CHAOSLAB_TEST_PROVIDER_CHILD=1", "HOME="+tmp, "XDG_CONFIG_HOME="+tmp, "XDG_STATE_HOME="+tmp)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	tree := map[int]int{}
+	t.Cleanup(func() {
+		for pid := range tree {
+			//nolint:errcheck // most are gone already
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		//nolint:errcheck // gone already, unless the test failed early
+		_ = cmd.Process.Kill()
+	})
+
+	waitFor(
+		t,
+		time.Now().Add(time.Minute),
+		"the scenario to run",
+		func() bool { return hasMarker(t, markers, "running-running.") },
+	)
+	tree = descendants(t, cmd.Process.Pid)
+	provider, child := 0, 0
+	for pid := range tree {
+		switch c := command(pid); {
+		case strings.HasSuffix(c, "block-provider"):
+			provider = pid
+		case strings.HasPrefix(c, "sleep"):
+			child = pid
+		}
+	}
+	if provider == 0 || child == 0 {
+		t.Fatalf("no provider with a child under chaos-lab: %v", tree)
+	}
+
+	killed := time.Now()
+	if err := syscall.Kill(provider, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-exited:
+		t.Logf("chaos-lab exited %s after its provider was killed", time.Since(killed).Round(time.Millisecond))
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			t.Errorf("chaos-lab exited %v, want status 1", err)
+		}
+	case <-time.After(providerDeathDeadline):
+		t.Fatalf("chaos-lab was still running %s after its provider was killed", providerDeathDeadline)
+	}
+	if !running(child) {
+		t.Error("the provider's child is gone, so nothing held its pipes open")
+	}
+	const want = `environment error: provider "block" died during the run (signal: killed)`
+	if !strings.Contains(out.String(), "ERROR  running  "+want) {
+		t.Errorf("output does not report %q:\n%s", want, out.String())
+	}
+	recs, err := runstore.New(filepath.Join(tmp, ".chaos-lab")).Recent(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 1 || recs[0].Status != "ERROR" || recs[0].Summary != want {
+		t.Errorf("recorded %+v, want one ERROR saying %q", recs, want)
 	}
 }
 

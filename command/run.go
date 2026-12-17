@@ -56,7 +56,8 @@ func (c *RunCommand) Help() string {
 
   Exit status: 0 for PASS, and for SKIP unless -fail-on-skip; 1 for FAIL, an
   unknown status, or a run that could not start or broke off; 2 for SKIP
-  with -fail-on-skip.
+  with -fail-on-skip. A run whose provider died during it is an ERROR, not
+  a FAIL: it stops at once and says nothing about the scenario.
 
 Options:
 
@@ -268,7 +269,7 @@ func newKubeTarget(ctx context.Context, env *chaos.EnvironmentDescriptor) (chaos
 }
 
 func (c *RunCommand) report(res *host.RunResult) {
-	c.UI.Output(fmt.Sprintf("%s  %s  %s", chaos.StatusName(res.Status), res.Scenario, res.Summary))
+	c.UI.Output(fmt.Sprintf("%s  %s  %s", res.StatusName(), res.Scenario, res.Summary))
 }
 
 func (c *RunCommand) record(res *host.RunResult, target, mode string) {
@@ -276,7 +277,7 @@ func (c *RunCommand) record(res *host.RunResult, target, mode string) {
 		Scenario: res.Scenario,
 		Target:   target,
 		Mode:     mode,
-		Status:   chaos.StatusName(res.Status),
+		Status:   res.StatusName(),
 		Summary:  runstore.CapSummary(res.Summary),
 		AtUnix:   time.Now().Unix(),
 

@@ -34,7 +34,7 @@ type Record struct {
 	Mode string `json:"mode,omitempty"`
 	// Missing are the required capabilities a SKIP lacked.
 	Missing []string `json:"missing,omitempty"`
-	Status  string   `json:"status"` // PASS / FAIL / SKIP
+	Status  string   `json:"status"` // PASS / FAIL / SKIP / ERROR (the environment was lost)
 	Summary string   `json:"summary"`
 	AtUnix  int64    `json:"at_unix"`
 }

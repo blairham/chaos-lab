@@ -121,9 +121,14 @@ func drainProvision(stream provisionStream, sink Sink) (*chaos.EnvironmentDescri
 type LoadedProvider struct {
 	Provider
 	client  *goplugin.Client
+	proc    *providerProcess
 	BinName string
 	Path    string
 }
+
+func (l *LoadedProvider) exited() <-chan struct{} { return l.proc.done }
+
+func (l *LoadedProvider) exitStatus() string { return l.proc.status }
 
 // Close kills the provider subprocess.
 func (l *LoadedProvider) Close() {
@@ -156,10 +161,17 @@ func (m *Manager) LoadProvider(name string) (*LoadedProvider, error) {
 	if err != nil {
 		return nil, err
 	}
+	// With a runner, go-plugin makes the directory for the provider's socket.
+	sockBase, err := targetSocketBase()
+	if err != nil {
+		return nil, err
+	}
+	var proc *providerProcess
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig:  chaos.ProviderHandshake,
 		Plugins:          chaos.ProviderPluginMap,
-		Cmd:              exec.Command(path), //nolint:noctx // go-plugin owns the plugin process's lifetime
+		RunnerFunc:       providerRunner(path, func(p *providerProcess) { proc = p }),
+		UnixSocketConfig: &goplugin.UnixSocketConfig{TempDir: sockBase},
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		Logger:           hclogAdapter(),
 		Stderr:           m.stderr,
@@ -180,7 +192,9 @@ func (m *Manager) LoadProvider(name string) (*LoadedProvider, error) {
 		client.Kill()
 		return nil, fmt.Errorf("provider %s does not implement Environment", name)
 	}
-	return &LoadedProvider{Provider: NewGRPCProvider(ec), BinName: filepath.Base(path), Path: path, client: client}, nil
+	return &LoadedProvider{
+		Provider: NewGRPCProvider(ec), BinName: filepath.Base(path), Path: path, client: client, proc: proc,
+	}, nil
 }
 
 func isExecutable(path string) bool {

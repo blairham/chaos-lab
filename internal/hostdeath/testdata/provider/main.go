@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 
@@ -24,11 +25,21 @@ func (block) Info(context.Context) (*provider.Info, error) {
 
 func (block) Provision(ctx context.Context, req *provider.ProvisionRequest, _ provider.Progress) (*provider.Environment, error) {
 	mark("provisioned-" + req.GetRunId())
+	if os.Getenv("CHAOSLAB_TEST_PROVIDER_CHILD") != "" {
+		// It outlives this process and holds its stdout and stderr open.
+		child := exec.Command("sleep", "120") //nolint:noctx // outliving this process is the point
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		if err := child.Start(); err != nil {
+			return nil, err
+		}
+	}
 	if os.Getenv("CHAOSLAB_TEST_BLOCK_PROVISION") != "" {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return &provider.Environment{Namespace: "block"}, nil
+	return &provider.Environment{
+		Namespace: "block", KubeContext: "fake", Kubeconfig: os.Getenv("CHAOSLAB_TEST_KUBECONFIG"),
+	}, nil
 }
 
 func (block) Attach(context.Context, map[string]string) (*provider.Environment, error) {
