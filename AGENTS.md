@@ -267,7 +267,9 @@ nodes** (FailedPrecondition): Chaos Mesh's arm64 chaos-daemon images, through 2.
 Example scenarios with observable evidence: `HardKillRecovery` (same pod UIDs, restarts up),
 `NetworkPartitionRecovery` (503 while cut off), `NetworkDelayIsVisible` (readiness slows by the
 latency), `DiskFaultRecovery` (writes refused while reads go on), `CPUStressStaysReady` (the component's CPU,
-measured through ContainerUsage, rises by half a core or more under the stress).
+measured through ContainerUsage, rises by half a core or more under the stress), `DependencyOutageDegrades`
+(cut off from a dependency it can do without, it stays ready and unrestarted, one field of its JSON answer is null
+until the revert, and every answer is timed, so a component that waits out a connection timeout shows).
 
 **PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
 `/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
