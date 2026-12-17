@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1](https://github.com/blairham/chaos-lab/compare/v0.6.0...v0.6.1) (2026-12-17)
+
+
+### Fixed
+
+* end the run at once when its provider dies ([#63](https://github.com/blairham/chaos-lab/issues/63)) ([4b1bc9b](https://github.com/blairham/chaos-lab/commit/4b1bc9bf290ff947f9179eaaad91b77c4c479745)), closes [#62](https://github.com/blairham/chaos-lab/issues/62)
+* say why when an experiment is not recovered ([#67](https://github.com/blairham/chaos-lab/issues/67)) ([a555c42](https://github.com/blairham/chaos-lab/commit/a555c4230d77f8ff49e726a9e1377c8c71a5a39d)), closes [#61](https://github.com/blairham/chaos-lab/issues/61)
+
 ## [0.6.0](https://github.com/blairham/chaos-lab/compare/v0.5.0...v0.6.0) (2026-12-17)
 
 
