@@ -60,7 +60,7 @@ func apiPod(name string) *corev1.Pod {
 func newFake(e *chaos.EnvironmentDescriptor, objs ...runtime.Object) (*Target, *fake.Clientset) {
 	cs := fake.NewClientset(objs...)
 	tg := newWithClient(e, cs)
-	tg.usageCheck = time.Second
+	tg.usageCheck, tg.usagePoll = time.Second, 10*time.Millisecond
 	return tg, cs
 }
 

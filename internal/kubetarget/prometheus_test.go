@@ -342,3 +342,46 @@ func TestKubeletSourceReadsANodeTheEnvironmentRunsOn(t *testing.T) {
 		t.Errorf("source error %v after reading %q; want n1's refusal", err, asked)
 	}
 }
+
+// A Prometheus that has just become ready has not scraped: its empty probe is
+// asked again, not taken as "does not scrape cAdvisor".
+func TestPrometheusProbeWaitsForTheFirstScrape(t *testing.T) {
+	var probes int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		result := ""
+		if strings.HasPrefix(r.URL.Query().Get("query"), "topk(") {
+			if probes++; probes > 2 {
+				result = `{"metric":{"name":"c1"},"values":[[1700000000,"1"]]}`
+			}
+		}
+		_, _ = w.Write( //nolint:errcheck // a test server
+			[]byte(`{"status":"success","data":{"resultType":"matrix","result":[` + result + `]}}`),
+		)
+	}))
+	t.Cleanup(srv.Close)
+	tg, _ := newFake(urlEnv(srv.URL))
+	tg.usageCheck = 10 * time.Second
+	if src, err := tg.usageSource(t.Context()); err != nil || src == nil {
+		t.Fatalf("source %v, %v after %d probes; want one once the first scrape lands", src != nil, err, probes)
+	}
+	if tg.promMatch != matchName {
+		t.Errorf("match %s, want by name", tg.promMatch)
+	}
+}
+
+// Without a source, Info says why container-usage is missing, so a skipped
+// scenario can.
+func TestInfoSaysWhyContainerUsageIsMissing(t *testing.T) {
+	srv, _ := promAnswering(t, "", func(string) string { return "" })
+	tg, _ := newFake(urlEnv(srv.URL))
+	tg.usageCheck = 50 * time.Millisecond
+	_, err := tg.usageSource(t.Context())
+	if err == nil {
+		t.Fatal("an empty Prometheus is a source")
+	}
+	tg.usageWhy = err.Error()
+	ti, _ := tg.Info(t.Context(), &chaos.Empty{})
+	if why := ti.GetUnavailable()[chaos.CapContainerUsage]; !strings.Contains(why, "does not scrape the kubelets") {
+		t.Errorf("unavailable = %v, want container-usage's reason", ti.GetUnavailable())
+	}
+}

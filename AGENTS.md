@@ -244,6 +244,9 @@ ID** (cAdvisor's `name` label, else the cgroup in `id`), which is the same seen 
 its host, where the pod's namespace and name are not; only a Prometheus that drops both labels is matched
 by namespace and pod. The source checks, when the Target starts, that the environment's own running
 containers are found within `usageCheck`, so a Prometheus that scrapes other nodes is not advertised.
+Both that check and the probe for any cAdvisor series before it are retried within `usageCheck`: a
+Prometheus that has only just become ready has not scraped yet. When no source works, the reason goes in
+`TargetInfo.unavailable`, and a scenario skipped for lacking `container-usage` quotes it.
 Inside a vcluster, Prometheus is the host's, reached through a relay pod (`testdata/prometheus-relay.yaml`):
 the vcluster API can neither proxy nor forward to a Service copied from the host. `kubelet_usage` opts in to reading
 the kubelets instead: that takes `get` on `nodes/proxy`, which can run commands in any pod, so it is

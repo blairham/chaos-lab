@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
@@ -173,7 +174,7 @@ func run(
 	if missing := chaos.MissingCaps(required, chaos.TargetCapabilityNames(ti)); len(missing) > 0 {
 		return skipped(
 			scenario,
-			fmt.Sprintf("environment %q lacks required capabilities: %v", ti.GetLabel(), missing),
+			fmt.Sprintf("environment %q lacks required capabilities: %v%s", ti.GetLabel(), missing, whyMissing(ti, missing)),
 			missing,
 		), nil
 	}
@@ -198,6 +199,21 @@ func run(
 		return crashed(scenario, nil, fmt.Errorf("start run: %w", err))
 	}
 	return collect(scenario, stream, sink)
+}
+
+// whyMissing is the reasons the target gave for missing capabilities, as
+// " (cap: reason; ...)", or "" when it gave none.
+func whyMissing(ti *chaos.TargetInfo, missing []string) string {
+	var why []string
+	for _, c := range missing {
+		if r := ti.GetUnavailable()[c]; r != "" {
+			why = append(why, c+": "+r)
+		}
+	}
+	if len(why) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(why, "; ") + ")"
 }
 
 func skipped(scenario, why string, missing []string) *RunResult {
