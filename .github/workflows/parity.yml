@@ -1,0 +1,133 @@
+name: Parity
+
+# A scenario's result must not depend on the run mode. This runs the same
+# scenarios in three modes (container, local, remote) with one build of
+# chaos-lab and its plugins, one compose file and the released providers, and
+# fails unless every scenario passes in every mode. The scenarios, the modes
+# and any known difference are in test/parity/parity.yaml, the versions in
+# test/parity/mise.toml.
+#
+# Not a required check. On a pull request it runs only when the check itself
+# or a version it pins changes.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/parity.yml
+      - command/parity.go
+      - test/parity/**
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build chaos-lab and the scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make build examples
+      # A tarball: an artifact does not keep the executable bit.
+      - run: tar -czf chaos-lab.tar.gz build/chaos-lab bin/plugins
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chaos-lab
+          path: chaos-lab.tar.gz
+          if-no-files-found: error
+
+  mode:
+    name: Scenarios in ${{ matrix.mode }} mode
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: container, tools: k3s-provider kind-compose kind-aws}
+          - {mode: local, tools: kind-compose-provider kind-compose kind-aws}
+          - {mode: remote, tools: kind-compose-provider kind-compose kind-aws kind}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.mode == 'remote' # kind is built from source
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chaos-lab
+      - name: Install chaos-lab and the released tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLS: ${{ matrix.tools }}
+        run: |
+          set -euo pipefail
+          tar -xzf chaos-lab.tar.gz
+          read -ra tools <<< "$TOOLS"
+          test/parity/install.sh "$RUNNER_TEMP/bin" "${tools[@]}"
+          cp build/chaos-lab "$RUNNER_TEMP/bin/"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Create the remote cluster
+        if: matrix.mode == 'remote'
+        run: test/parity/remote.sh
+      - name: Run the scenarios
+        env:
+          MODE: ${{ matrix.mode }}
+        run: test/parity/run.sh "$MODE"
+      # A mode that recorded nothing uploads nothing, and the comparison fails.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: history-${{ matrix.mode }}
+          path: ~/.chaos-lab/history.jsonl
+          if-no-files-found: warn
+          include-hidden-files: true # ~/.chaos-lab
+      - name: Show what is left
+        if: always()
+        run: |
+          df -h /
+          docker ps -a
+
+  # Runs when a mode's job failed too: that mode then ran nothing, or less than
+  # the others, and the table says so.
+  compare:
+    name: Same result in every mode
+    needs: [build, mode]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+      - name: Compare the modes
+        run: |
+          set -euo pipefail
+          tar -xzf artifacts/chaos-lab/chaos-lab.tar.gz
+          from=()
+          for f in artifacts/history-*/history.jsonl; do
+            [ -e "$f" ] && from+=("-from=$f")
+          done
+          status=0
+          build/chaos-lab history -coverage -by-mode -parity=test/parity/parity.yaml "${from[@]}" > parity.txt || status=$?
+          cat parity.txt
+          { echo '```'; cat parity.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

@@ -132,6 +132,18 @@ chaos-lab run -s HardKillRecovery -mode local -mode-opt target=kind-ci
 chaos-lab history -coverage -by-mode              # same scenario, same verdict in every mode?
 ```
 
+A scenario's result must not depend on the mode. `-parity` checks that against a file naming the modes,
+the scenarios and any known difference with its reason, and exits 2 unless every scenario passed in
+every mode: a failure, a skip, a lost environment or a missing run in one mode is a difference, and so
+is a skip in all of them. `-from` reads histories from other machines as one:
+
+```sh
+chaos-lab history -coverage -by-mode -parity=test/parity/parity.yaml -from=container.jsonl -from=local.jsonl -from=remote.jsonl
+```
+
+The [Parity workflow](.github/workflows/parity.yml) does this weekly, with the released providers, in
+`container`, `local` and `remote` mode; its files are in [test/parity](test/parity).
+
 The config is the first of: `-config <path>`, `$CHAOS_LAB_CONFIG`, `./chaos-lab.yaml`, and
 `$XDG_CONFIG_HOME/chaos-lab/config.yaml` (`~/.config` when unset). A path you name must exist.
 

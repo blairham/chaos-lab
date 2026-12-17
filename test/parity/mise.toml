@@ -1,0 +1,9 @@
+# The versions the parity check runs: the one place they are pinned, read by
+# install.sh and bumped by Renovate (its mise manager reads this file as it is).
+# `mise install` in this directory gets the same tools on a developer's machine.
+[tools]
+"github:blairham/k3s-provider" = "0.0.0"
+"github:blairham/kind-compose-provider" = "0.5.0"
+"github:blairham/kind-compose" = "0.5.0"
+"github:blairham/kind-aws" = "0.5.0"
+kind = "0.33.0"

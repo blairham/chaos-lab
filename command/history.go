@@ -4,9 +4,11 @@
 package command
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -20,9 +22,11 @@ type HistoryCommand struct{ Meta }
 
 // HistoryOptions are history's options.
 type HistoryOptions struct {
-	Limit    int  `long:"limit"    short:"n" default:"20"`
-	Coverage bool `long:"coverage"`
-	ByMode   bool `long:"by-mode"`
+	Parity   string   `long:"parity"`
+	From     []string `long:"from"`
+	Limit    int      `long:"limit"    short:"n" default:"20"`
+	Coverage bool     `long:"coverage"`
+	ByMode   bool     `long:"by-mode"`
 }
 
 // Synopsis implements cli.Command.
@@ -52,6 +56,18 @@ Options:
     With -coverage, group by mode instead of backend, so "same scenario,
     same verdict in every mode" can be read off one line. Runs that named
     their provider are grouped under -.
+
+  -parity=<file>
+    With -coverage and -by-mode, check that the scenarios the file names
+    pass in every mode it names, and exit 2 when one does not: it failed or
+    was skipped, its environment was lost, or it never ran. A skip in every
+    mode fails too, and so does a mode that ran nothing. Differences that
+    are known go in the file, each with its reason; one that no longer
+    happens is a problem until it is removed.
+
+  -from=<file>
+    Read this history file instead of ~/.chaos-lab/history.jsonl.
+    Repeatable: runs from several machines are read as one history.
 `
 }
 
@@ -69,20 +85,35 @@ func (c *HistoryCommand) Run(args []string) int {
 		c.UI.Error("history: -by-mode needs -coverage\n\n" + c.Help())
 		return 1
 	}
-	recs, err := runstore.New(runstore.DefaultDir()).Recent(limit)
+	var parity *Parity
+	if opts.Parity != "" {
+		if !opts.ByMode {
+			c.UI.Error("history: -parity needs -coverage and -by-mode\n\n" + c.Help())
+			return 1
+		}
+		var err error
+		if parity, err = loadParity(opts.Parity); err != nil {
+			c.UI.Error(err.Error())
+			return 1
+		}
+	}
+	recs, err := readHistory(opts.From, limit)
 	if err != nil {
 		c.UI.Error(err.Error())
 		return 1
 	}
 	w := tabwriter.NewWriter(c.Out, 0, 4, 2, ' ', 0)
 	code := 0
-	if opts.Coverage {
+	switch {
+	case parity != nil:
+		code = parity.writeParity(w, recs)
+	case opts.Coverage:
 		group, what := runstore.Record.Backend, "BACKEND"
 		if opts.ByMode {
 			group, what = recordMode, "MODE"
 		}
 		code = writeCoverage(w, recs, group, what)
-	} else {
+	default:
 		writeRuns(w, recs)
 	}
 	if err := w.Flush(); err != nil {
@@ -90,6 +121,31 @@ func (c *HistoryCommand) Run(args []string) int {
 		return 1
 	}
 	return code
+}
+
+// readHistory is up to limit runs (all when 0), newest first, from the history
+// files named, or from this machine's own when none is.
+func readHistory(from []string, limit int) ([]runstore.Record, error) {
+	if len(from) == 0 {
+		return runstore.New(runstore.DefaultDir()).Recent(limit)
+	}
+	var all []runstore.Record
+	for _, path := range from {
+		// A file that was named must exist: an empty history reads as no runs.
+		if _, err := os.Stat(path); err != nil { //nolint:gosec // the file the user named
+			return nil, fmt.Errorf("history: %w", err)
+		}
+		recs, err := runstore.Open(path).Recent(0)
+		if err != nil {
+			return nil, fmt.Errorf("history %s: %w", path, err)
+		}
+		all = append(all, recs...)
+	}
+	slices.SortStableFunc(all, func(a, b runstore.Record) int { return cmp.Compare(b.AtUnix, a.AtUnix) })
+	if limit > 0 && len(all) > limit {
+		all = all[:limit]
+	}
+	return all, nil
 }
 
 func writeRuns(w io.Writer, recs []runstore.Record) {
