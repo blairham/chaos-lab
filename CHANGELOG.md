@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/blairham/chaos-lab/compare/v0.3.0...v0.4.0) (2026-12-17)
+
+
+### Added
+
+* Kafka and Redis primitives on the kube Target ([#46](https://github.com/blairham/chaos-lab/issues/46)) ([f86dd8b](https://github.com/blairham/chaos-lab/commit/f86dd8b42c703414361e861329bfeb3d77743a97))
+* run modes, mapped to providers in a config file ([#44](https://github.com/blairham/chaos-lab/issues/44)) ([e3436ee](https://github.com/blairham/chaos-lab/commit/e3436eeca3631cc3cad333831114e03e361ec012)), closes [#43](https://github.com/blairham/chaos-lab/issues/43)
+
 ## [0.3.0](https://github.com/blairham/chaos-lab/compare/v0.2.1...v0.3.0) (2026-12-17)
 
 
