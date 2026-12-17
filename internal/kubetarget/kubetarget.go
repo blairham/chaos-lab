@@ -72,9 +72,11 @@ type Target struct {
 	usage       usageFunc // nil: no source, container-usage not advertised
 	prom        *prometheus
 	promMatch   promMatch
+	usageWhy    string // why container-usage is not offered
 	// usageCheck bounds how long New waits for the environment's own
 	// containers to show up in the usage source.
 	usageCheck time.Duration
+	usagePoll  time.Duration // how often within usageCheck
 	// brokerCheck bounds how long New waits for the Kafka and Redis
 	// endpoints to answer.
 	brokerCheck  time.Duration
@@ -137,6 +139,7 @@ func New(ctx context.Context, env *chaos.EnvironmentDescriptor) (*Target, error)
 	usage, err := t.usageSource(ctx)
 	if err != nil {
 		slog.InfoContext(ctx, "container usage is unavailable", "reason", err)
+		t.usageWhy = err.Error()
 	}
 	t.usage = usage
 	t.detectBrokers(ctx)
@@ -163,7 +166,7 @@ func newWithClient(env *chaos.EnvironmentDescriptor, cs kubernetes.Interface) *T
 		env: env, cs: cs, forwards: map[string]*openForward{},
 		killPoll: killPoll, killTimeout: killTimeout,
 		chaosPoll: chaosPoll, chaosTimeout: chaosTimeout,
-		usageCheck: usageCheck, brokerCheck: brokerCheck,
+		usageCheck: usageCheck, usagePoll: 2 * time.Second, brokerCheck: brokerCheck,
 	}
 }
 
@@ -209,7 +212,21 @@ func (t *Target) Info(context.Context, *chaos.Empty) (*chaos.TargetInfo, error) 
 			extra = append(extra, c)
 		}
 	}
-	return chaos.NewTargetInfo("kube", t.env.GetLabel(), nil, extra), nil
+	ti := chaos.NewTargetInfo("kube", t.env.GetLabel(), nil, extra)
+	why := map[string]string{}
+	if t.usage == nil && t.usageWhy != "" {
+		why[chaos.CapContainerUsage] = t.usageWhy
+	}
+	if t.kafka == nil && t.kafkaErr != nil {
+		why[chaos.CapKafkaAdmin] = t.kafkaErr.Error()
+	}
+	if t.redis == nil && t.redisErr != nil {
+		why[chaos.CapRedis] = t.redisErr.Error()
+	}
+	if len(why) > 0 {
+		ti.Unavailable = why
+	}
+	return ti, nil
 }
 
 // component resolves a component name to its ref and namespace. An unknown

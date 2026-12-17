@@ -137,3 +137,17 @@ func TestCollectBreakAfterVerdictKeepsVerdict(t *testing.T) {
 		t.Errorf("res, err = %+v, %v; want the PASS verdict and no error", res, err)
 	}
 }
+
+// A skip names the reasons the target gave for what it lacks, and only those.
+func TestWhyMissingQuotesTheTargetsReasons(t *testing.T) {
+	ti := &chaos.TargetInfo{Unavailable: map[string]string{
+		chaos.CapContainerUsage: "prometheus has no samples", "other": "not asked",
+	}}
+	if got := whyMissing(ti, []string{"chaos-mesh", chaos.CapContainerUsage}); got !=
+		" (container-usage: prometheus has no samples)" {
+		t.Errorf("whyMissing = %q", got)
+	}
+	if got := whyMissing(&chaos.TargetInfo{}, []string{"chaos-mesh"}); got != "" {
+		t.Errorf("whyMissing with no reasons = %q, want empty", got)
+	}
+}

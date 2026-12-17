@@ -12,7 +12,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -73,13 +72,25 @@ func (t *Target) prometheusSource(ctx context.Context, ep string, running []core
 	}
 	t.prom = prom
 	// Any container's CPU says whether cAdvisor is scraped, and how its
-	// series name their containers.
-	series, err := t.promQuery(ctx, "topk(1, "+cpuSeries+"{container!=\"\"})[30s:5s]")
-	if err != nil {
-		return nil, err
+	// series name their containers. A Prometheus that has only just become
+	// ready has not scraped yet, so this is asked within the same bound as
+	// the check below.
+	var series []promSeries
+	var last error
+	probe := func(ctx context.Context) (bool, error) {
+		got, err := t.promQuery(ctx, "topk(1, "+cpuSeries+"{container!=\"\"})[30s:5s]")
+		if cutShort(ctx) {
+			return false, nil // keep the last answer
+		}
+		series, last = got, err
+		return err == nil && len(got) > 0, nil
 	}
-	if len(series) == 0 {
-		return nil, fmt.Errorf("prometheus has no %s: it does not scrape the kubelets' cAdvisor metrics", cpuSeries)
+	if err := wait.PollUntilContextTimeout(ctx, t.usagePoll, t.usageCheck, true, probe); err != nil {
+		if last != nil {
+			return nil, fmt.Errorf("prometheus, asked for any container's CPU: %w", last)
+		}
+		return nil, fmt.Errorf("prometheus has no %s after %s: it does not scrape the kubelets' cAdvisor metrics",
+			cpuSeries, t.usageCheck)
 	}
 	t.promMatch = matchOf(series[0].Metric)
 	if len(running) == 0 {
@@ -91,10 +102,13 @@ func (t *Target) prometheusSource(ctx context.Context, ep string, running []core
 	for _, p := range running {
 		byNS[p.Namespace] = append(byNS[p.Namespace], p)
 	}
-	var last error
+	last = nil
 	check := func(ctx context.Context) (bool, error) {
 		for _, pods := range byNS {
 			got, err := t.prometheusUsage(ctx, pods)
+			if cutShort(ctx) {
+				return false, nil // keep the last answer
+			}
 			if err != nil {
 				last = err
 				continue
@@ -105,7 +119,7 @@ func (t *Target) prometheusSource(ctx context.Context, ep string, running []core
 		}
 		return false, nil
 	}
-	if err := wait.PollUntilContextTimeout(ctx, 2*time.Second, t.usageCheck, true, check); err != nil {
+	if err := wait.PollUntilContextTimeout(ctx, t.usagePoll, t.usageCheck, true, check); err != nil {
 		if last != nil {
 			return nil, fmt.Errorf("prometheus, asked for the environment's containers: %w", last)
 		}
@@ -113,6 +127,17 @@ func (t *Target) prometheusSource(ctx context.Context, ep string, running []core
 			"is it the Prometheus that scrapes these nodes?", len(running), t.usageCheck, t.promMatch)
 	}
 	return t.prometheusUsage, nil
+}
+
+// cutShort is whether the poll's bound ended ctx, so a query that failed
+// with it says nothing about Prometheus.
+func cutShort(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return true
+	default:
+		return false
+	}
 }
 
 // kubeletSource reads a node's kubelet once, where the environment runs, so a

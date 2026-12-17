@@ -315,6 +315,10 @@ message TargetInfo {
   // Free-form capability strings, including any extension-provided ones the
   // host merged in for this target.
   repeated string capability_names = 4;
+  // Why a capability this target can offer is not offered here, by name: a
+  // scenario skipped for lacking one says why. Only capabilities the target
+  // checked for appear.
+  map<string, string> unavailable = 5;
 }
 
 message Component { string component = 1; }
