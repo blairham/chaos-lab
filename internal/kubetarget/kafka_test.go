@@ -263,3 +263,77 @@ func TestBrokerTarget(t *testing.T) {
 		}
 	}
 }
+
+// kafka.broker_map: an AWS-shaped bootstrap name that resolves nowhere, and
+// the address the broker advertises (kfake's 127.0.0.1, standing in for a
+// broker name only the cluster's DNS rewrites), are both reached through a
+// forward to the Service the map names, on its port. Without the map the
+// same endpoint never answers.
+func TestKafkaBrokerMapReachesAdvertisedNames(t *testing.T) {
+	c := kafkaCluster(t, kfake.NumBrokers(1), kfake.SeedTopics(1, "t"))
+	const msk = "b-1.orders.abc123.c2.kafka.us-east-1.amazonaws.com:9096"
+	eps := map[string]string{
+		"kafka":            msk,
+		"kafka.broker_map": "B-1.Orders.abc123.c2.kafka.us-east-1.amazonaws.com=data/kafka:client, 127.0.0.1=data/kafka:9092",
+	}
+	tg := brokerFake(t, eps, kafkaService(), kafkaPod("kafka-0", "10.0.0.1"))
+	fw := &portForwarder{fakeForwarder: fakeForwarder{addr: c.ListenAddrs()[0]}}
+	tg.forward = fw.forward
+	tg.detectBrokers(t.Context())
+	if tg.kafka == nil {
+		t.Fatal(tg.kafkaErr)
+	}
+	if _, err := tg.ProduceKafka(t.Context(), &chaos.KafkaProduceReq{Topic: "t", Value: []byte("v")}); err != nil {
+		t.Fatal(err)
+	}
+	// The seed's forward and the advertised broker's, both to the mapped
+	// Service's pod on its port.
+	if len(fw.calls) != 2 || fw.ports[0] != 9092 || fw.ports[1] != 9092 {
+		t.Errorf("forwards %v on %v; want the seed's and the broker's, both on 9092", fw.calls, fw.ports)
+	}
+	r, err := tg.KafkaBootstrap(t.Context(), &chaos.Empty{})
+	if err != nil || r.GetValue() != c.ListenAddrs()[0] {
+		t.Errorf("bootstrap = %q, %v; want the seed's local forward %s", r.GetValue(), err, c.ListenAddrs()[0])
+	}
+
+	delete(eps, "kafka.broker_map")
+	tg = brokerFake(t, eps, kafkaService(), kafkaPod("kafka-0", "10.0.0.1"))
+	tg.forward = (&fakeForwarder{addr: c.ListenAddrs()[0]}).forward
+	tg.detectBrokers(t.Context())
+	if tg.kafka != nil {
+		t.Fatal("kafka answered at an unmapped name that resolves nowhere")
+	}
+}
+
+func TestParseBrokerMap(t *testing.T) {
+	m, err := parseBrokerMap(
+		"b-1.x.example.com=ns/msk-b-1, b-2.x.example.com:9094=ns/msk-b-2:tls, b-2.x.example.com=ns/other",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for addr, want := range map[string]string{
+		"b-1.x.example.com:9096":  "ns/msk-b-1:9096", // the advertised port
+		"B-1.X.Example.COM.:9094": "ns/msk-b-1:9094", // case and a trailing dot
+		"b-2.x.example.com:9094":  "ns/msk-b-2:tls",  // host:port wins
+		"b-2.x.example.com:9092":  "ns/other:9092",
+	} {
+		if a, ok := m.route(addr); !ok || a.String() != want {
+			t.Errorf("route(%s) = %s, %v; want %s", addr, a, ok, want)
+		}
+	}
+	if a, ok := m.route("b-3.x.example.com:9096"); ok {
+		t.Errorf("an unmapped name routed to %s", a)
+	}
+	for _, bad := range []string{
+		"b-1.x", "b-1.x=", "=ns/svc", "b-1.x=svc", "b-1.x=ns/", "b-1.x=ns/svc:", "b-1.x:abc=ns/svc",
+		"b-1.x=ns/a,B-1.X=ns/b", "ns/x=ns/svc",
+	} {
+		if _, err := parseBrokerMap(bad); err == nil || !strings.Contains(err.Error(), "kafka.broker_map") {
+			t.Errorf("parseBrokerMap(%q) = %v; want an error naming the setting", bad, err)
+		}
+	}
+	if m, err := parseBrokerMap(""); err != nil || len(m) != 0 {
+		t.Errorf("empty = %v, %v", m, err)
+	}
+}
