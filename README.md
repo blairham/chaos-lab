@@ -104,6 +104,9 @@ Other cleanup goes in `hostwatch.OnGone` (Go) or `HostWatch.OnGone` (.NET). A pl
 go-plugin's `Serve` itself calls `hostwatch.Start()` first. On SIGINT or SIGTERM, chaos-lab stops
 its plugins itself: mid-run it cancels the run and tears the environment down first.
 
+The other way round, a provider that dies during a run ends it at once as an `ERROR` (exit 1), with how
+it exited: the environment was lost, so the run says nothing about the scenario.
+
 Without a provider, `-attach` runs against something that already exists, described by flags or by
 an `-environment` YAML file.
 

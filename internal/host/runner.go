@@ -28,6 +28,21 @@ type RunResult struct {
 	Missing []string
 	Backend Backend
 	Status  chaos.Status
+	// EnvironmentError says the environment was lost, so the run says nothing
+	// about the scenario. Status is then FAIL.
+	EnvironmentError bool
+}
+
+// StatusError is the recorded status of a run whose environment was lost.
+const StatusError = "ERROR"
+
+// StatusName is the outcome as reported and recorded: the verdict's name, or
+// ERROR when the environment was lost.
+func (r *RunResult) StatusName() string {
+	if r.EnvironmentError {
+		return StatusError
+	}
+	return chaos.StatusName(r.Status)
 }
 
 // Backend is what a scenario ran on, as far as the run got: the provider is
@@ -107,6 +122,8 @@ func ListAll(ctx context.Context, loaded []*Loaded) []Catalog {
 //
 // When the plugin breaks off the run, Run returns BOTH a FAIL result (summary =
 // the error) and the error, so callers record the run; see collect for the rules.
+// The same goes for a provider whose process exits during the run: the run is
+// canceled at once and is an environment error (providerWatch).
 func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions, sink Sink) (*RunResult, error) {
 	var b Backend
 	res, err := run(ctx, loaded, scenario, opts, sink, &b)
@@ -118,7 +135,7 @@ func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions
 
 func run(
 	ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions, sink Sink, b *Backend,
-) (*RunResult, error) {
+) (res *RunResult, err error) {
 	if opts.Provider == nil || opts.NewTarget == nil {
 		return nil, errors.New("run: a provider and a target factory are required")
 	}
@@ -153,8 +170,13 @@ func run(
 	}
 	defer func() { _ = os.RemoveAll(sockDir) }() //nolint:errcheck // best-effort cleanup of a temp dir
 
+	watch := newProviderWatch(opts.Provider, pinfo.GetName())
+	ctx, unwatch := watch.watch(ctx)
+	defer unwatch()
 	env, teardown, err := environment(ctx, info, pinfo, opts, sink)
 	defer teardown()
+	// Before the teardown: a provider that dies in that has not lost the run.
+	defer func() { res, err = watch.blame(ctx, scenario, res, err) }()
 	if err != nil {
 		return nil, err
 	}
@@ -433,18 +455,26 @@ const teardownTimeout = 5 * time.Minute
 // what is canceled when a run is interrupted (SIGINT), and a teardown on it
 // would fail at once and leave the environment up. A teardown error is reported
 // to the sink, never discarded: it means an environment may still be standing.
+// A provider whose process is gone is not asked; that is reported the same way.
 func deferTeardown(ctx context.Context, p Provider, req *chaos.TeardownRequest, sink Sink) func() {
+	report := func(msg string) {
+		if sink != nil {
+			sink.Step(msg)
+			return
+		}
+		slog.Warn(msg)
+	}
 	return func() {
+		if newProviderWatch(p, "").died() != nil {
+			report("the provider is gone, so environment " + req.GetRunId() +
+				" was not torn down: it may still be up unless the provider cleans up after itself")
+			return
+		}
 		note(sink, "tearing down environment "+req.GetRunId())
 		tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
 		defer cancel()
 		if err := p.Teardown(tctx, req, sink); err != nil {
-			msg := fmt.Sprintf("teardown failed, environment %s may still be up: %v", req.GetRunId(), err)
-			if sink != nil {
-				sink.Step(msg)
-				return
-			}
-			slog.Warn(msg)
+			report(fmt.Sprintf("teardown failed, environment %s may still be up: %v", req.GetRunId(), err))
 		}
 	}
 }

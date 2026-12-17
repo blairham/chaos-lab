@@ -226,6 +226,12 @@ The first verdict is final; a later one with a different status makes the run a 
 status (proto3 default PASS with `status_set` false and an empty summary) is a FAIL. A stream with
 no verdict is a FAIL; a plugin that crashes mid-run is a recorded FAIL.
 
+**A provider that dies mid-run is an ERROR, not a FAIL.** The host runs the provider's process itself
+(`internal/host/provider_process.go`), so its exit cancels the run at once, with the exit status in the
+message; the run is recorded as `ERROR` and exits 1. Any verdict but a PASS that raced the death is
+replaced: an environment on its way out fails scenarios and looks as if it lacked capabilities. A dead
+provider is not asked to tear down; the run says the environment may still be up.
+
 `chaos-lab run` exits 0 for PASS (and SKIP unless `-fail-on-skip`), 1 for FAIL, an unknown status,
 or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
 
