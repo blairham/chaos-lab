@@ -69,13 +69,9 @@ func (t *Target) dialEndpoint(ctx context.Context, key string, a endpointAddr) (
 	if a.svc == nil {
 		return dialTCP(ctx, a.direct)
 	}
-	addr, err := t.liveForward(ctx, key, func(ctx context.Context) (podTarget, error) {
+	return t.dialForwarded(ctx, key, func(ctx context.Context) (podTarget, error) {
 		return t.serviceTarget(ctx, *a.svc)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return dialTCP(ctx, addr)
 }
 
 // serverName is the host a client means to reach at a, which TLS verifies.

@@ -162,6 +162,28 @@ func (t *Target) liveForward(
 	return t.keepForward(key, &openForward{namespace: pt.namespace, pod: pt.pod, uid: pt.uid, addr: addr, stop: stop})
 }
 
+// dialForwarded connects through the forward liveForward gives for key. A
+// forward can end while its pod lives on: client-go's forwarder stops for good
+// after one failed connection (a broker not listening yet), and its local
+// port then refuses. So a refused dial replaces the forward once.
+func (t *Target) dialForwarded(
+	ctx context.Context,
+	key string,
+	resolve func(context.Context) (podTarget, error),
+) (net.Conn, error) {
+	for retried := false; ; retried = true {
+		addr, err := t.liveForward(ctx, key, resolve)
+		if err != nil {
+			return nil, err
+		}
+		conn, err := dialTCP(ctx, addr)
+		if err == nil || retried || ctx.Err() != nil {
+			return conn, err
+		}
+		t.dropForward(key)
+	}
+}
+
 // podPort resolves a Service's port (by number or name) to the pod's.
 func podPort(svc *corev1.Service, pod *corev1.Pod, port string) (int, error) {
 	for _, sp := range svc.Spec.Ports {

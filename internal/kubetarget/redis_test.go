@@ -245,6 +245,34 @@ func TestLiveForwardFollowsThePod(t *testing.T) {
 	}
 }
 
+// flakyForwarder's first forward is already dead, as client-go's is after a
+// failed connection; later ones go to addr.
+type flakyForwarder struct {
+	fakeForwarder
+}
+
+func (f *flakyForwarder) forward(ctx context.Context, ns, pod string, port int) (string, func(), error) {
+	f.mu.Lock()
+	f.dead = map[string]bool{pod: len(f.calls) == 0}
+	f.mu.Unlock()
+	return f.fakeForwarder.forward(ctx, ns, pod, port)
+}
+
+// A forward that died while its pod lives is replaced on the next dial.
+func TestDeadForwardIsReplacedOnDial(t *testing.T) {
+	m := miniredis.RunT(t)
+	tg := brokerFake(t, map[string]string{"redis": "data/redis:6379"}, redisService(), redisPod("redis-0", "u0"))
+	fw := &flakyForwarder{fakeForwarder{addr: m.Addr()}}
+	tg.forward = fw.forward
+	tg.detectBrokers(t.Context())
+	if tg.redis == nil {
+		t.Fatalf("redis never answered through a replaced forward: %v", tg.redisErr)
+	}
+	if len(fw.calls) != 2 {
+		t.Errorf("forwards %v; want the dead one, then one more", fw.calls)
+	}
+}
+
 func TestParseSettings(t *testing.T) {
 	s, err := parseSettings(
 		map[string]string{"redis": "x:1", "redis.tls_server_name": "r.example", "redis.password": "p"},

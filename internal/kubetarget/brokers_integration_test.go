@@ -14,6 +14,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -97,14 +98,24 @@ func TestIntegrationRedis(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got.GetKeys(), []string{"it:a", "it:set"}) {
 		t.Fatalf("scan = %v, %v", got.GetKeys(), err)
 	}
-	// The server's pod is replaced: the forward to the old one is dead, and
-	// the next connection goes to the new pod.
+	// The server's pod is replaced: once the old one is gone, the forward to
+	// it is dead, and the next connection goes to the new pod. (While the old
+	// pod terminates it still serves, and a pooled connection still reaches it.)
 	pods, err := tg.cs.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "app=redis"})
 	if err != nil || len(pods.Items) != 1 {
 		t.Fatalf("redis pods: %v, %v", pods, err)
 	}
-	if err := tg.cs.CoreV1().Pods(ns).Delete(ctx, pods.Items[0].Name, metav1.DeleteOptions{}); err != nil {
+	old := pods.Items[0]
+	zero := int64(0)
+	if err := tg.cs.CoreV1().Pods(ns).Delete(ctx, old.Name, metav1.DeleteOptions{GracePeriodSeconds: &zero}); err != nil {
 		t.Fatal(err)
+	}
+	err = wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
+		_, gerr := tg.cs.CoreV1().Pods(ns).Get(ctx, old.Name, metav1.GetOptions{})
+		return apierrors.IsNotFound(gerr), nil
+	})
+	if err != nil {
+		t.Fatalf("the old redis pod never went: %v", err)
 	}
 	var last error
 	err = wait.PollUntilContextTimeout(ctx, time.Second, 3*time.Minute, true, func(ctx context.Context) (bool, error) {

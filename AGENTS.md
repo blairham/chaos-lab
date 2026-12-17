@@ -257,7 +257,9 @@ owner does elsewhere.
 dials as it is (host:port; for Prometheus a URL) or a Service in the cluster, `<namespace>/<service>:<port>`
 (the port by number or name), reached by a port-forward to one of its Running pods. One resolver serves
 Prometheus, Kafka and Redis. A cached forward is checked before each use against its pod (same UID, still
-Running), because a TCP client dialing a dead forward still connects to its local listener.
+Running), because a TCP client dialing a dead forward still connects to its local listener. A forward
+can also end while its pod lives (client-go's forwarder stops for good after one failed connection, such
+as a broker not yet listening), and then its local port refuses: a refused dial replaces it once.
 
 **Kafka and Redis** (`kafka.go`, `redis.go`, franz-go and go-redis; capabilities `kafka-admin` and
 `redis`). The addresses are `endpoints["kafka"]` (comma-separated bootstrap servers) and

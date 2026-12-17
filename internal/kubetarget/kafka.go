@@ -274,13 +274,9 @@ func (t *Target) serviceSeed(ctx context.Context, a serviceAddr) (string, error)
 // dialBroker dials a broker's advertised address through a port-forward to
 // the pod it names. ns is where unqualified names and pod IPs are looked up.
 func (t *Target) dialBroker(ctx context.Context, ns, hostport string) (net.Conn, error) {
-	addr, err := t.liveForward(ctx, kafkaForward+hostport, func(ctx context.Context) (podTarget, error) {
+	return t.dialForwarded(ctx, kafkaForward+hostport, func(ctx context.Context) (podTarget, error) {
 		return t.brokerTarget(ctx, ns, hostport)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return dialTCP(ctx, addr)
 }
 
 // brokerTarget resolves an advertised broker address to a pod and port; the
