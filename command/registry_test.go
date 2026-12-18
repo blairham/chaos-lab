@@ -27,15 +27,15 @@ import (
 type registryProject struct {
 	dir    string // the project: chaos-lab.yaml, and chaos-lab.lock once resolved
 	layout string // the mirror
-	cache  string // XDG_CACHE_HOME
+	data   string // XDG_DATA_HOME: the plugins land in data/chaos-lab/plugins/registry
 }
 
 func newRegistryProject(t *testing.T) registryProject {
 	t.Helper()
-	p := registryProject{dir: t.TempDir(), layout: t.TempDir(), cache: t.TempDir()}
+	p := registryProject{dir: t.TempDir(), layout: t.TempDir(), data: t.TempDir()}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", p.cache)
+	t.Setenv("XDG_DATA_HOME", p.data)
 	t.Setenv("CHAOS_LAB_DEV_OVERRIDES", "")
 	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("CI", "") // CI freezes the lock; these tests write one
@@ -123,8 +123,23 @@ func TestRequiredProviderComesFromTheRegistry(t *testing.T) {
 	if !strings.Contains(errOut, "locked ghcr.io/blairham/chaos-lab/provider/fake 0.1.0") {
 		t.Fatalf("first use did not pin the provider: %s", errOut)
 	}
-	if !strings.Contains(out, p.cache) {
-		t.Fatalf("the mode's provider is not the cached one:\n%s", out)
+	if !strings.Contains(out, p.data) {
+		t.Fatalf("the mode's provider is not the downloaded one:\n%s", out)
+	}
+	// It runs from a path that names it, in chaos-lab's own plugin directory.
+	named := filepath.Join(
+		p.data,
+		"chaos-lab",
+		"plugins",
+		"registry",
+		"blairham",
+		"provider",
+		"fake",
+		"0.1.0",
+		"fake-provider",
+	)
+	if !strings.Contains(out, named) {
+		t.Fatalf("the provider does not run from %s:\n%s", named, out)
 	}
 	lock, err := os.ReadFile(filepath.Join(p.dir, lockFile))
 	if err != nil {
@@ -151,7 +166,7 @@ func TestFrozenRunRefusesAnUnlockedProvider(t *testing.T) {
 	p := newRegistryProject(t)
 	t.Setenv("CI", "true")
 	out, errOut := registryCLI(t, 1, "modes")
-	if !strings.Contains(out, "not found") || strings.Contains(out, p.cache) {
+	if !strings.Contains(out, "not found") || strings.Contains(out, p.data) {
 		t.Fatalf("frozen modes resolved anyway:\n%s\n%s", out, errOut)
 	}
 	if _, err := os.Stat(filepath.Join(p.dir, lockFile)); err == nil {

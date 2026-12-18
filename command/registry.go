@@ -25,7 +25,7 @@ import (
 
 // Providers come from the plugin registry (github.com/blairham/plugin-registry)
 // when the config requires them: resolved, signature-verified and pinned in
-// chaos-lab.lock on first use, then run from the cache. A provider the config
+// chaos-lab.lock on first use, then run from chaos-lab's plugin directory. A provider the config
 // does not require is found as before, in the plugin dir or on PATH.
 const (
 	// registryNamespace completes a short address: chaos-lab/provider/k3s.

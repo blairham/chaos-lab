@@ -179,6 +179,10 @@ keyless by its repository's `publish-plugin.yml` at the release tag.
   announced on every run), then the lock, then `<name>-provider` in the plugin dir, then `PATH`. The
   first two are the registry's (`command/registry.go`'s lookup); the last two are only for a
   provider the config does not require, and with a lock present that is a warning.
+- **Downloads** live in `$XDG_DATA_HOME/chaos-lab/plugins/registry/` (`~/.local/share` by default,
+  macOS included): blobs by digest under `blobs/`, and each provider linked at
+  `<namespace>/provider/<name>/<version>/<name>-provider`, which is what runs. It is the `registry/`
+  subtree of chaos-lab's default plugin dir, which the scenario and extension scan never reads.
 - **The lock**, `chaos-lab.lock`, sits beside the config that requires the providers (the working
   directory when there is none). A run that needs a provider the lock lacks resolves it, verifies it
   and writes the lock, unless `CI` is set: then it is an error naming the provider.

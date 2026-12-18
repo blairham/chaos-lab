@@ -81,8 +81,8 @@ github.com/aws/smithy-go v1.28.11 h1:2aArhkXe0dFld6IFMlaVy47SbSdU/ZGbDaE7X2DjZkI
 github.com/aws/smithy-go v1.28.11/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCqxX9i1Fc=
 github.com/bgentry/speakeasy v0.1.0 h1:ByYyxL9InA1OWqxJqqp2A5pYHUrCiAL6K3J+LKSsQkY=
 github.com/bgentry/speakeasy v0.1.0/go.mod h1:+zsyZBPWlz7T6j88CTgSN5bM796AkVf0kBD4zp0CCIs=
-github.com/blairham/plugin-registry v0.0.0 h1:4omYZ84tWSjYZXJvunhn9qKTGYoyBTS9e/0jtflCFCQ=
-github.com/blairham/plugin-registry v0.0.0/go.mod h1:zCnZGlXwe7Kh/tdB6QaqVIcjL/L/23rWzKOPyIMoZSE=
+github.com/blairham/plugin-registry v0.1.0 h1:cKkaDysmmakfMEi3kQC8idb5ijSdw475VVrxFNNCHgA=
+github.com/blairham/plugin-registry v0.1.0/go.mod h1:zCnZGlXwe7Kh/tdB6QaqVIcjL/L/23rWzKOPyIMoZSE=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=
 github.com/bsm/ginkgo/v2 v2.12.0/go.mod h1:SwYbGRRDovPVboqFv0tPTcG1sN61LM1Z4ARdbAV9g4c=
 github.com/bsm/gomega v1.27.10 h1:yeMWxP2pV2fG3FgAODIY8EiRE3dy0aeFYt4l7wh6yKA=
