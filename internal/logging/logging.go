@@ -107,10 +107,11 @@ func ApplyFlag(args []string) ([]string, error) {
 }
 
 // FlagHelp is the Global options block the root help appends, so the knob is findable at
-// the moment it is wanted — which is when something is already wrong.
-func FlagHelp() string {
+// the moment it is wanted — which is when something is already wrong. heading styles the
+// block's title.
+func FlagHelp(heading func(...string) string) string {
 	return fmt.Sprintf(
-		"Global options:\n"+
+		heading("Global options")+":\n"+
 			"    %s=<level>  How much chaos-lab says: %s (default info).\n"+
 			"                         Also settable as $%s, which the\n"+
 			"                         chaos-lab-exec-scenario bridge and the scenario child\n"+

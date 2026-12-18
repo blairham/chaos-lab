@@ -96,23 +96,50 @@ func RunCustom(args []string, in io.Reader, out, errOut io.Writer) int {
 	return code
 }
 
+// commonCommands lead the top-level help, in the order a session uses them.
+// init is the plugin registry's.
+var commonCommands = []string{"init", cmdList, cmdRun, cmdHistory, cmdModes}
+
+// helpFunc lists the common commands first, then the rest, as kind-compose does.
 func helpFunc(commands map[string]cli.CommandFactory) string {
 	var b strings.Builder
 	b.WriteString("Usage: chaos-lab [-version] [-help] [--log-level=<level>] <command> [args]\n\n")
-	b.WriteString("chaos-lab: run chaos and integration scenarios against environments other tools stand up.\n\n")
-	b.WriteString("Commands:\n")
-	names := make([]string, 0, len(commands))
-	for n := range commands {
-		names = append(names, n)
+	b.WriteString(
+		styles.title.Render(Name) + ": run chaos and integration scenarios against environments other tools stand up.\n",
+	)
+	common := map[string]bool{}
+	for _, n := range commonCommands {
+		common[n] = true
 	}
-	sort.Strings(names)
+	var other []string
+	for n := range commands {
+		if !common[n] {
+			other = append(other, n)
+		}
+	}
+	sort.Strings(other)
+	helpList(&b, commands, "Common commands", commonCommands)
+	helpList(&b, commands, "Other commands", other)
+	b.WriteString("\n" + logging.FlagHelp(styles.heading.Render))
+	return b.String()
+}
+
+// helpList writes one titled group of commands with their synopses.
+func helpList(b *strings.Builder, commands map[string]cli.CommandFactory, title string, names []string) {
+	b.WriteString("\n" + styles.heading.Render(title) + ":\n")
+	width := 0
 	for _, n := range names {
-		c, err := commands[n]()
+		width = max(width, len(n))
+	}
+	for _, n := range names {
+		f, ok := commands[n]
+		if !ok {
+			continue
+		}
+		c, err := f()
 		if err != nil {
 			continue
 		}
-		fmt.Fprintf(&b, "    %-10s %s\n", n, c.Synopsis())
+		fmt.Fprintf(b, "    %s    %s\n", styles.accent.Render(n+strings.Repeat(" ", width-len(n))), c.Synopsis())
 	}
-	b.WriteString("\nOptions:\n" + logging.FlagHelp())
-	return b.String()
 }
