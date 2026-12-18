@@ -34,6 +34,10 @@ type Record struct {
 	Mode string `json:"mode,omitempty"`
 	// Missing are the required capabilities a SKIP lacked.
 	Missing []string `json:"missing,omitempty"`
+	// Plugins is what chaos-lab.lock pinned when the run started: every
+	// registry plugin by address, version and digest. Empty when the project
+	// requires none.
+	Plugins []Plugin `json:"plugins,omitempty"`
 	Status  string   `json:"status"` // PASS / FAIL / SKIP / ERROR (the environment was lost)
 	Summary string   `json:"summary"`
 	AtUnix  int64    `json:"at_unix"`
@@ -194,4 +198,11 @@ func truncateUTF8(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// Plugin is one pinned registry plugin a run had available.
+type Plugin struct {
+	Address string `json:"address"`
+	Version string `json:"version"`
+	Digest  string `json:"digest"`
 }

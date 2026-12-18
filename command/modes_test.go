@@ -294,14 +294,18 @@ func TestRecordCarriesTheMode(t *testing.T) {
 		Status:   chaos.Status_STATUS_PASS,
 		Backend:  host.Backend{Provider: "kind-compose", Target: "kube"},
 	}
-	c.record(res, "kind-compose", "local")
-	c.record(res, "kind-compose", "")
+	pins := []runstore.Plugin{{Address: "ghcr.io/blairham/chaos-lab/provider/k3s", Version: "0.1.0", Digest: "sha256:ab"}}
+	c.record(res, "kind-compose", "local", pins)
+	c.record(res, "kind-compose", "", nil)
 	recs, err := runstore.New(filepath.Join(home, ".chaos-lab")).Recent(0)
 	if err != nil || len(recs) != 2 {
 		t.Fatalf("recs = %+v, %v", recs, err)
 	}
 	if recs[1].Mode != "local" || recs[0].Mode != "" || recs[1].Provider != "kind-compose" {
 		t.Fatalf("modes = %q, %q (provider %q)", recs[1].Mode, recs[0].Mode, recs[1].Provider)
+	}
+	if len(recs[1].Plugins) != 1 || recs[1].Plugins[0] != pins[0] || recs[0].Plugins != nil {
+		t.Fatalf("plugins = %+v, %+v", recs[1].Plugins, recs[0].Plugins)
 	}
 }
 

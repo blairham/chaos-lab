@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"time"
 
@@ -127,11 +128,11 @@ func (p *providerProcess) HostToPlugin(network, addr string) (pluginNet, pluginA
 // providerRunner is go-plugin's RunnerFunc for the provider at path; started is
 // called with the process go-plugin is about to start.
 func providerRunner(
-	path string, started func(*providerProcess),
+	path string, env []string, started func(*providerProcess),
 ) func(hclog.Logger, *exec.Cmd, string) (runner.Runner, error) {
 	return func(_ hclog.Logger, spec *exec.Cmd, _ string) (runner.Runner, error) {
 		cmd := exec.Command(path) //nolint:noctx // go-plugin owns the plugin process's lifetime
-		cmd.Env, cmd.Stdin = spec.Env, spec.Stdin
+		cmd.Env, cmd.Stdin = slices.Concat(spec.Env, env), spec.Stdin
 		p, err := newProviderProcess(cmd)
 		if err != nil {
 			return nil, err

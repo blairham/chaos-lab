@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/blairham/plugin-registry/address"
+	"github.com/blairham/plugin-registry/version"
 	"sigs.k8s.io/yaml"
 )
 
@@ -34,10 +36,27 @@ const configOptionsUsage = `
     $XDG_CONFIG_HOME/chaos-lab/config.yaml (~/.config when unset).
 `
 
-// Config is chaos-lab's config file: how to run, by name.
+// Config is chaos-lab's config file: how to run, by name, and which providers
+// the project pins (see registry.go).
 type Config struct {
-	Modes       map[string]Mode `json:"modes"`
-	DefaultMode string          `json:"default-mode"`
+	Modes map[string]Mode `json:"modes"`
+	// Requires maps a provider's address (chaos-lab/provider/<name>, or with
+	// its namespace) to a version constraint. A required provider comes from
+	// the plugin registry, pinned in chaos-lab.lock beside this file.
+	Requires map[string]string
+	// Mirrors maps "<registry>/<namespace>" to where to read it from instead.
+	Mirrors map[string]string
+	// Trust replaces the default signer policy for providers.
+	Trust       []Trust
+	DefaultMode string `json:"default-mode"`
+}
+
+// Trust is one signer policy: plugins in Namespace must be signed by
+// Identity (a regular expression) through Issuer.
+type Trust struct {
+	Namespace string `json:"namespace"`
+	Issuer    string `json:"issuer"`
+	Identity  string `json:"identity"`
 }
 
 // Mode is a named way to run: a provider and the options it is given. The
@@ -54,9 +73,16 @@ type rawMode struct {
 	Provider string         `json:"provider"`
 }
 
+type rawRequires struct {
+	Providers map[string]string `json:"providers"`
+}
+
 type rawConfig struct {
 	Modes       map[string]rawMode `json:"modes"`
+	Mirrors     map[string]string  `json:"mirrors"`
+	Requires    rawRequires        `json:"requires"`
 	DefaultMode string             `json:"default-mode"`
+	Trust       []Trust            `json:"trust"`
 }
 
 // configPath finds the config file: the flag, then $CHAOS_LAB_CONFIG, then
@@ -121,7 +147,21 @@ func parseConfig(raw []byte) (*Config, error) {
 	if err := yaml.UnmarshalStrict(raw, &rc); err != nil {
 		return nil, err
 	}
-	cfg := &Config{DefaultMode: rc.DefaultMode, Modes: make(map[string]Mode, len(rc.Modes))}
+	cfg := &Config{
+		DefaultMode: rc.DefaultMode,
+		Modes:       make(map[string]Mode, len(rc.Modes)),
+		Requires:    rc.Requires.Providers,
+		Mirrors:     rc.Mirrors,
+		Trust:       rc.Trust,
+	}
+	if err := checkRequires(cfg.Requires); err != nil {
+		return nil, err
+	}
+	for i, t := range cfg.Trust {
+		if t.Namespace == "" || t.Issuer == "" || t.Identity == "" {
+			return nil, fmt.Errorf("trust entry %d: namespace, issuer and identity are all required", i+1)
+		}
+	}
 	for name, rm := range rc.Modes {
 		if name == "" {
 			return nil, errors.New("a mode has an empty name")
@@ -182,4 +222,24 @@ func (c *Config) lookupMode(name, path string) (Mode, error) {
 		return Mode{}, fmt.Errorf("unknown mode %q in %s (%s)", name, path, c.modeNames())
 	}
 	return m, nil
+}
+
+// checkRequires refuses a required address that is not a chaos-lab provider
+// and a constraint that does not parse, naming the entry: resolving would
+// refuse them later, further from the typo.
+func checkRequires(req map[string]string) error {
+	for _, k := range slices.Sorted(maps.Keys(req)) {
+		a, err := address.Parse(k, address.Defaults{Namespace: registryNamespace})
+		if err != nil {
+			return fmt.Errorf("requires.providers: %w", err)
+		}
+		if a.Host != Name || a.Kind != providerKind {
+			return fmt.Errorf("requires.providers: %s is not a %s provider (want %s/%s/<name>)",
+				k, Name, Name, providerKind)
+		}
+		if _, err := version.ParseConstraint(req[k]); err != nil {
+			return fmt.Errorf("requires.providers: %s: %w", k, err)
+		}
+	}
+	return nil
 }

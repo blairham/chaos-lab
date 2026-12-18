@@ -8,6 +8,7 @@ package command
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -33,18 +34,38 @@ const (
 	cmdVersion   = "version"
 )
 
-// Commands returns every command by name.
+// Commands returns every command by name: chaos-lab's own and the plugin
+// registry's (init, update, providers list/search/path/mirror, cache prune,
+// dev ...).
 func Commands(meta Meta) map[string]cli.CommandFactory {
 	m := func() Meta { return meta }
-	return map[string]cli.CommandFactory{
-		cmdList:      func() (cli.Command, error) { return &ListCommand{Meta: m()}, nil },
-		cmdRun:       func() (cli.Command, error) { return &RunCommand{Meta: m()}, nil },
-		cmdProviders: func() (cli.Command, error) { return &ProvidersCommand{Meta: m()}, nil },
-		cmdHistory:   func() (cli.Command, error) { return &HistoryCommand{Meta: m()}, nil },
-		cmdModes:     func() (cli.Command, error) { return &ModesCommand{Meta: m()}, nil },
-		cmdVersion:   func() (cli.Command, error) { return &VersionCommand{Meta: m()}, nil },
+	cmds := registryCommands(meta)
+	providers := func() (cli.Command, error) { return &ProvidersCommand{Meta: m()}, nil }
+	describe := func() (cli.Command, error) { return &ProvidersCommand{Meta: m(), describe: true}, nil }
+	group := func(synopsis string) cli.CommandFactory {
+		return func() (cli.Command, error) { return groupCommand(synopsis), nil }
 	}
+	maps.Copy(cmds, map[string]cli.CommandFactory{
+		cmdList:                    func() (cli.Command, error) { return &ListCommand{Meta: m()}, nil },
+		cmdRun:                     func() (cli.Command, error) { return &RunCommand{Meta: m()}, nil },
+		cmdProviders:               providers,
+		cmdProviders + " describe": describe,
+		cmdHistory:                 func() (cli.Command, error) { return &HistoryCommand{Meta: m()}, nil },
+		cmdModes:                   func() (cli.Command, error) { return &ModesCommand{Meta: m()}, nil },
+		cmdVersion:                 func() (cli.Command, error) { return &VersionCommand{Meta: m()}, nil },
+		"cache":                    group("Manage the plugin cache"),
+		"dev":                      group("Run local builds of plugins in place of the pinned ones"),
+	})
+	return cmds
 }
+
+// groupCommand is a command that only holds subcommands: run alone, it
+// prints its help, which lists them.
+type groupCommand string
+
+func (g groupCommand) Synopsis() string { return string(g) }
+func (g groupCommand) Help() string     { return string(g) + "." }
+func (g groupCommand) Run([]string) int { return cli.RunResultHelp }
 
 // Run runs the command line with the process's streams and returns the exit
 // code.

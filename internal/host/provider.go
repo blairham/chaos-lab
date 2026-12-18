@@ -137,12 +137,32 @@ func (l *LoadedProvider) Close() {
 	}
 }
 
-// FindProvider resolves a provider name to its binary: "<name>-provider" in the
-// plugin dir first, then on PATH. A name containing a path separator is used as
-// a path.
+// SetProviderLookup makes FindProvider ask lookup first. A lookup that
+// handles a name (the plugin registry, for a provider the project requires)
+// decides it, error and all; one that does not leaves it to the plugin dir and
+// PATH.
+func (m *Manager) SetProviderLookup(lookup func(name string) (path string, handled bool, err error)) {
+	m.lookup = lookup
+}
+
+// SetProviderEnv adds env to every provider process's environment.
+func (m *Manager) SetProviderEnv(env []string) { m.providerEnv = env }
+
+// FindProvider resolves a provider name to its binary: from the lookup when
+// one is set and handles the name, else "<name>-provider" in the plugin dir,
+// then on PATH. A name containing a path separator is used as a path.
 func (m *Manager) FindProvider(name string) (string, error) {
 	if filepath.Base(name) != name {
 		return name, nil
+	}
+	if m.lookup != nil {
+		p, handled, err := m.lookup(name)
+		if handled {
+			if err != nil {
+				return "", fmt.Errorf("provider %q: %w", name, err)
+			}
+			return p, nil
+		}
 	}
 	bin := name + providerSuffix
 	if p := filepath.Join(m.dir, bin); isExecutable(p) {
@@ -170,7 +190,7 @@ func (m *Manager) LoadProvider(name string) (*LoadedProvider, error) {
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig:  chaos.ProviderHandshake,
 		Plugins:          chaos.ProviderPluginMap,
-		RunnerFunc:       providerRunner(path, func(p *providerProcess) { proc = p }),
+		RunnerFunc:       providerRunner(path, m.providerEnv, func(p *providerProcess) { proc = p }),
 		UnixSocketConfig: &goplugin.UnixSocketConfig{TempDir: sockBase},
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		Logger:           hclogAdapter(),
