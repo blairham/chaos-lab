@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/blairham/plugin-registry v0.0.0
+	github.com/blairham/plugin-registry v0.1.0
 	github.com/hashicorp/cli v1.1.7
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
