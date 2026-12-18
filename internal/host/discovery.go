@@ -41,11 +41,16 @@ type Loaded struct {
 
 // Manager owns the lifecycle of discovered plugins (scenarios + extensions).
 type Manager struct {
-	dir        string
-	log        *slog.Logger
-	stderr     io.Writer // where plugin subprocess stderr is streamed (nil = discard)
-	loaded     []*Loaded
-	extensions []*LoadedExtension
+	dir    string
+	log    *slog.Logger
+	stderr io.Writer // where plugin subprocess stderr is streamed (nil = discard)
+	// lookup, when set, is asked for a provider before the plugin dir and
+	// PATH (see SetProviderLookup).
+	lookup func(name string) (path string, handled bool, err error)
+	// providerEnv is added to every provider process's environment.
+	providerEnv []string
+	loaded      []*Loaded
+	extensions  []*LoadedExtension
 
 	mu      sync.Mutex
 	started []*goplugin.Client // every plugin process that handshook: scenarios, extensions, providers

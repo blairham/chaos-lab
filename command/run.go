@@ -129,7 +129,16 @@ func (c *RunCommand) Run(args []string) int {
 		return 1
 	}
 
-	mgr := c.manager(pluginDir(opts.PluginDir))
+	if cfg == nil && cfgPath == "" {
+		// The config is not needed to pick the provider, but its
+		// requires.providers still says where the provider comes from.
+		cfg, cfgPath = c.lenientConfig(opts.Config)
+	}
+	mgr, reg, err := c.providerManager(pluginDir(opts.PluginDir), cfg, cfgPath)
+	if err != nil {
+		c.UI.Error("run: " + err.Error())
+		return 1
+	}
 	defer mgr.Close()
 	// Until the run's own handler is armed below, a signal stops the plugins
 	// started so far and exits: there is nothing to tear down yet.
@@ -167,7 +176,7 @@ func (c *RunCommand) Run(args []string) int {
 	if res != nil {
 		c.report(res)
 		if !opts.NoHistory {
-			c.record(res, label, sel.Mode)
+			c.record(res, label, sel.Mode, lockedPlugins(reg))
 		}
 	}
 	if runErr != nil {
@@ -272,7 +281,7 @@ func (c *RunCommand) report(res *host.RunResult) {
 	c.UI.Output(fmt.Sprintf("%s  %s  %s", res.StatusName(), res.Scenario, res.Summary))
 }
 
-func (c *RunCommand) record(res *host.RunResult, target, mode string) {
+func (c *RunCommand) record(res *host.RunResult, target, mode string, plugins []runstore.Plugin) {
 	err := runstore.New(runstore.DefaultDir()).Append(runstore.Record{
 		Scenario: res.Scenario,
 		Target:   target,
@@ -286,6 +295,7 @@ func (c *RunCommand) record(res *host.RunResult, target, mode string) {
 		TargetKind:      res.Backend.Target,
 		Environment:     res.Backend.Environment,
 		Missing:         res.Missing,
+		Plugins:         plugins,
 	})
 	if err != nil {
 		c.UI.Warn("could not record the run: " + err.Error())

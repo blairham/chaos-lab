@@ -83,6 +83,34 @@ func main() { provider.Serve(myProvider{}) }
 
 Then `chaos-lab run -s <scenario> -provider <name>` provisions, runs and tears down.
 
+### Getting providers from the registry
+
+The published providers (kind-compose and k3s) are signed plugins on `ghcr.io/blairham`, so you
+install neither by hand. Name the ones a project uses in its `chaos-lab.yaml`:
+
+```yaml
+requires:
+  providers:
+    chaos-lab/provider/kind-compose: "~> 0.7"
+    chaos-lab/provider/k3s: "~> 0.1"
+```
+
+On first use chaos-lab resolves each to the newest version the range allows, verifies its signature,
+caches it and pins it in `chaos-lab.lock` beside the config. Commit the lock. Then every run uses
+exactly the pinned build, and in CI (`CI` set) a provider the lock lacks is an error, not a download.
+
+```sh
+chaos-lab init                     # pin and fetch everything now (-locked: change nothing)
+chaos-lab update                   # move pins to the newest versions their ranges allow
+chaos-lab providers list           # required, locked, cached, overridden
+chaos-lab providers search kafka   # the plugin index
+chaos-lab providers describe k3s   # start it and print what it can do
+chaos-lab dev link chaos-lab/provider/k3s ../k3s-provider   # run a local build instead
+```
+
+A provider the config does not require is found as before: `<name>-provider` in the plugin dir or
+on `PATH`. The registry itself is [blairham/plugin-registry](https://github.com/blairham/plugin-registry).
+
 ### When chaos-lab is killed
 
 A plugin outlives a host that dies without shutting it down (`kill -9`, the OOM killer, a closed
@@ -185,6 +213,7 @@ chaos-lab run -s CPUStressStaysReady --set component=api \
 
 ```sh
 brew install blairham/tap/chaos-lab   # chaos-lab and chaos-lab-exec-scenario; a bottle, --build-from-source works too
+                                      # providers come from the registry (see Providers), not brew
 make install                          # or from a checkout, into $(go env GOPATH)/bin
 ```
 

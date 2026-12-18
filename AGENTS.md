@@ -33,7 +33,9 @@ chaos-lab run -s HardKillRecovery --set component=api \
 chaos-lab run -s HardKillRecovery --set component=api -provider kind-compose
 chaos-lab run -s HardKillRecovery --set component=api -mode remote   # a mode from the config
 chaos-lab modes                # configured modes and whether each provider is found
-chaos-lab providers kind-compose
+chaos-lab providers describe kind-compose   # also: chaos-lab providers kind-compose
+chaos-lab init                 # pin and fetch the providers requires.providers names, into chaos-lab.lock
+chaos-lab providers list       # required, locked, cached and dev-overridden providers
 chaos-lab history
 chaos-lab history -coverage   # latest status per scenario and backend; exits 2 if one was skipped everywhere
 chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
@@ -45,8 +47,9 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 - `cmd/chaos-lab-exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, .NET) as a go-plugin
   plugin; the child speaks plain gRPC on a unix socket.
 - `command/` — the CLI: one type and file per command (`list`, `run`, `modes`, `providers`,
-  `history`, `version`), `hashicorp/cli` + `jessevdk/go-flags`. `config.go` reads the config file
-  (run modes). Single-dash long options are rewritten to
+  `history`, `version`), plus the plugin registry's shared commands (`registry.go`; see *Providers
+  from the registry*), on `hashicorp/cli` + `jessevdk/go-flags`. `config.go` reads the config file
+  (run modes, `requires.providers`, `mirrors`, `trust`). Single-dash long options are rewritten to
   double-dash before parsing (`normalizeFlags`). `command_test.go` fails when an option is missing
   from its command's help.
 - `pkg/chaos/` — **the contract**: `chaos.proto`, the generated stubs, and the go-plugin handshakes
@@ -69,7 +72,7 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
   from an `EnvironmentDescriptor` alone.
 - `internal/runstore/` — `~/.chaos-lab/history.jsonl`. Each record carries the backend (provider name and
   version, the Target's name and environment label, as far as the run got) and, for a SKIP, the missing
-  capabilities, and the run's `mode` when it was started with one. Older records have only `target`;
+  capabilities, the run's `mode` when it was started with one, and `plugins`, the lock's pins. Older records have only `target`;
   new fields are `omitempty` and never renamed.
 - `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
 - `internal/hostdeath/` — tests only: SIGKILL a host (and a bridge) mid-run, and signal `chaos-lab`
@@ -127,7 +130,7 @@ A run:
 
 ### The provider contract (how a provider plugs in)
 
-A provider is a binary named `<name>-provider` (in the plugin dir or on PATH) serving the
+A provider is a binary named `<name>-provider` (from the registry, the plugin dir or PATH) serving the
 `Environment` service. With `sdk/go/provider`:
 
 ```go
@@ -164,6 +167,33 @@ How the kind-compose provider maps the contract:
 Each provider lives in its own repo, importing `sdk/go/provider`. The kind-compose one is
 [`blairham/kind-compose-provider`](https://github.com/blairham/kind-compose-provider): it runs `kind-compose up`/`describe`/`down`,
 and installs a pinned Chaos Mesh on kind clusters.
+
+### Providers from the registry
+
+chaos-lab is a host of [blairham/plugin-registry](https://github.com/blairham/plugin-registry) (its
+`docs/design.md` is the design). A provider the config names under `requires.providers`, as
+`chaos-lab/provider/<name>` and a version range, is an OCI artifact on `ghcr.io/blairham`, signed
+keyless by its repository's `publish-plugin.yml` at the release tag.
+
+- **Where a provider comes from**, in `Manager.FindProvider`: a dev override (`chaos-lab dev link`,
+  announced on every run), then the lock, then `<name>-provider` in the plugin dir, then `PATH`. The
+  first two are the registry's (`command/registry.go`'s lookup); the last two are only for a
+  provider the config does not require, and with a lock present that is a warning.
+- **The lock**, `chaos-lab.lock`, sits beside the config that requires the providers (the working
+  directory when there is none). A run that needs a provider the lock lacks resolves it, verifies it
+  and writes the lock, unless `CI` is set: then it is an error naming the provider.
+- `run -provider` and `providers describe` read the config only for `requires.providers`, and
+  leniently: a broken config is a warning there, so it still cannot stop an explicit run.
+- The registry's commands come from its `hostcmd` package, under the `providers` group: `init`,
+  `update`, `providers list/search/path/mirror`, `cache prune`, `dev link/unlink/list/trust`. `cache`
+  and `dev` get a synopsis from chaos-lab's `groupCommand`.
+- The handshake protocol a provider must speak is `chaos.ProviderHandshake.ProtocolVersion`; the
+  registry accepts it and the one before, and refuses anything else at resolve time.
+- The run record's `plugins` is every pin in the lock when the run started (address, version,
+  digest).
+
+Not yet: the design's prerequisite check (kind-compose's version against a provider's range) and the
+record's kind-compose lock and version, which wait for kind-compose to become a host.
 
 ### Run modes
 

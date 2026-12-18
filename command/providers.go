@@ -11,33 +11,62 @@ import (
 	"time"
 )
 
-// ProvidersCommand describes environment providers.
-type ProvidersCommand struct{ Meta }
+// ProvidersCommand describes environment providers. It is both
+// "providers describe" and the bare "providers <name>", which the registry's
+// subcommands (providers list, search, path, mirror) leave alone.
+type ProvidersCommand struct {
+	Meta
+	// describe is the "providers describe" subcommand rather than the group.
+	describe bool
+}
+
+// ProvidersOptions are the providers command's options.
+type ProvidersOptions struct {
+	PluginOptions
+	ConfigOptions
+}
 
 // Synopsis implements cli.Command.
-func (c *ProvidersCommand) Synopsis() string { return "Describe environment providers" }
+func (c *ProvidersCommand) Synopsis() string {
+	if c.describe {
+		return "Start providers and print what each can do"
+	}
+	return "Describe providers, and manage the ones the registry pins"
+}
 
 // Help implements cli.Command.
 func (c *ProvidersCommand) Help() string {
-	return `Usage: chaos-lab providers [options] <name>...
+	return `Usage: chaos-lab providers describe [options] <name>...
+       chaos-lab providers <subcommand> [args]
 
-  Starts each named provider (<name>-provider in the plugin dir or on PATH)
-  and prints what it says about itself: whether it can provision or attach,
-  and the capabilities its environments can add.
+  describe starts each named provider and prints what it says about itself:
+  whether it can provision or attach, and the capabilities its environments
+  can add. A provider the config requires (requires.providers) comes from
+  the plugin registry, pinned in chaos-lab.lock; any other is
+  <name>-provider in the plugin dir or on PATH. "chaos-lab providers <name>"
+  is describe too.
+
+  The other subcommands manage what the registry pins: list, search, path
+  and mirror. See chaos-lab providers <subcommand> -help.
 
 Options:
-` + pluginOptionsUsage
+` + configOptionsUsage + pluginOptionsUsage
 }
 
 // Run implements cli.Command.
 func (c *ProvidersCommand) Run(args []string) int {
-	var opts PluginOptions
+	var opts ProvidersOptions
 	names, err := parse(&opts, args)
 	if err != nil || len(names) == 0 {
 		c.UI.Error(usageError(err, nil, c.Help()))
 		return 1
 	}
-	mgr := c.manager(pluginDir(opts.PluginDir))
+	cfg, cfgPath := c.lenientConfig(opts.Config)
+	mgr, _, err := c.providerManager(pluginDir(opts.PluginDir), cfg, cfgPath)
+	if err != nil {
+		c.UI.Error(err.Error())
+		return 1
+	}
 	defer mgr.Close()
 	defer stopPluginsOnSignal(mgr)()
 	w := tabwriter.NewWriter(c.Out, 0, 4, 2, ' ', 0)

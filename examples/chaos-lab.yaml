@@ -4,6 +4,14 @@
 #
 # A mode is a provider plus the options it is given. chaos-lab never reads a
 # mode's name or its options; the provider does everything behind it.
+#
+# requires.providers pins each provider from the plugin registry, in
+# chaos-lab.lock beside this file; a provider not listed is found in the
+# plugin dir or on PATH.
+requires:
+  providers:
+    chaos-lab/provider/kind-compose: "~> 0.7"
+    chaos-lab/provider/k3s: "~> 0.1"
 default-mode: local
 modes:
   local:

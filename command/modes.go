@@ -31,7 +31,8 @@ func (c *ModesCommand) Help() string {
   Lists the modes in the config: each one's provider, whether that
   provider's binary is found (it is not started), and the options it is
   given. The default mode is marked with *. Run one with
-  chaos-lab run -s <scenario> -mode <name>.
+  chaos-lab run -s <scenario> -mode <name>. A provider the config requires
+  is resolved and fetched from the plugin registry, as a run would.
 
   Exits 1 when the config is malformed or a mode's provider is not found.
 
@@ -55,7 +56,11 @@ func (c *ModesCommand) Run(args []string) int {
 		c.UI.Output("no modes configured (looked in " + strings.Join(defaultConfigPaths(), ", ") + ")")
 		return 0
 	}
-	mgr := c.manager(pluginDir(opts.PluginDir))
+	mgr, _, err := c.providerManager(pluginDir(opts.PluginDir), cfg, path)
+	if err != nil {
+		c.UI.Error(err.Error())
+		return 1
+	}
 	defer mgr.Close()
 	w := tabwriter.NewWriter(c.Out, 0, 4, 2, ' ', 0)
 	code := writeModes(w, cfg, func(name string) (string, error) { return mgr.FindProvider(name) })
