@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/blairham/chaos-lab/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### Added
+
+* an example scenario that times how long a dependency can be lost ([#71](https://github.com/blairham/chaos-lab/issues/71)) ([34958a5](https://github.com/blairham/chaos-lab/commit/34958a55cdd50669a6ddf25c2e28f74e94a50f26))
+* resolve providers from the plugin registry ([#73](https://github.com/blairham/chaos-lab/issues/73)) ([735e8ca](https://github.com/blairham/chaos-lab/commit/735e8ca78772cd9236e1527f45465c9d0b4d2a2b))
+
 ## [0.7.0](https://github.com/blairham/chaos-lab/compare/v0.6.1...v0.7.0) (2026-12-17)
 
 
