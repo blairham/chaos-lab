@@ -269,7 +269,9 @@ Example scenarios with observable evidence: `HardKillRecovery` (same pod UIDs, r
 latency), `DiskFaultRecovery` (writes refused while reads go on), `CPUStressStaysReady` (the component's CPU,
 measured through ContainerUsage, rises by half a core or more under the stress), `DependencyOutageDegrades`
 (cut off from a dependency it can do without, it stays ready and unrestarted, one field of its JSON answer is null
-until the revert, and every answer is timed, so a component that waits out a connection timeout shows).
+until the revert, and every answer is timed, so a component that waits out a connection timeout shows), `DependencyOutageDuration` (cut off for a set time, it
+records each restart and each change an observer reports, as seconds since the cut: run at several lengths, it finds
+how long a component tolerates losing a dependency).
 
 **PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
 `/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
