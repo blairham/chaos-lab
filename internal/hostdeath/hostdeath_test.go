@@ -132,7 +132,7 @@ func TestSignaledHostStopsItsPlugins(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), bin, "run", "-s", "idle", "-provider", "block",
 				"-plugin-dir", plugins, "-no-history")
 			cmd.Env = append(os.Environ(), "CHAOSLAB_TEST_MARKERS="+markers,
-				"HOME="+tmp, "XDG_CONFIG_HOME="+tmp, "XDG_STATE_HOME="+tmp)
+				"HOME="+tmp, "XDG_CONFIG_HOME="+filepath.Join(tmp, "config"), "XDG_STATE_HOME="+tmp)
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			if err := cmd.Start(); err != nil {
@@ -222,7 +222,7 @@ contexts: [{name: fake, context: {cluster: fake}}]
 
 	cmd := exec.CommandContext(t.Context(), bin, "run", "-s", "running", "-provider", "block", "-plugin-dir", plugins)
 	cmd.Env = append(os.Environ(), "CHAOSLAB_TEST_MARKERS="+markers, "CHAOSLAB_TEST_KUBECONFIG="+kubeconfig,
-		"CHAOSLAB_TEST_PROVIDER_CHILD=1", "HOME="+tmp, "XDG_CONFIG_HOME="+tmp, "XDG_STATE_HOME="+tmp)
+		"CHAOSLAB_TEST_PROVIDER_CHILD=1", "HOME="+tmp, "XDG_CONFIG_HOME="+filepath.Join(tmp, "config"), "XDG_STATE_HOME="+tmp)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
