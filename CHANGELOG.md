@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/blairham/chaos-lab/compare/v0.8.0...v0.9.0) (2026-12-18)
+
+
+### Added
+
+* keep downloaded providers in chaos-lab's plugin directory, by name ([#74](https://github.com/blairham/chaos-lab/issues/74)) ([f640044](https://github.com/blairham/chaos-lab/commit/f64004486e70c946e5b09997eeda6c22c7ab884a))
+
 ## [0.8.0](https://github.com/blairham/chaos-lab/compare/v0.7.0...v0.8.0) (2026-12-18)
 
 
