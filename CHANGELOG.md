@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/blairham/chaos-lab/compare/v0.9.0...v0.10.0) (2026-12-18)
+
+
+### Added
+
+* style the top-level help like kind-compose's ([#76](https://github.com/blairham/chaos-lab/issues/76)) ([2fad492](https://github.com/blairham/chaos-lab/commit/2fad4923833a05ed02b8a16c91ef60e8d25fce75))
+
 ## [0.9.0](https://github.com/blairham/chaos-lab/compare/v0.8.0...v0.9.0) (2026-12-18)
 
 
