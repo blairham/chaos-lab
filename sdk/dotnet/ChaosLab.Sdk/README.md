@@ -4,6 +4,61 @@ The .NET SDK for [chaos-lab](https://github.com/blairham/chaos-lab) scenarios: t
 `Target` gRPC contract and the unix-socket serving core that the `chaos-lab-exec-scenario` bridge
 talks to. A scenario implements only its own logic.
 
+## Installing
+
+Each chaos-lab release publishes `ChaosLab.Sdk` to GitHub Packages at the release version (release
+`v0.11.0` is package `0.11.0`). Reference it like any package:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="ChaosLab.Sdk" Version="0.11.0" />
+</ItemGroup>
+```
+
+GitHub Packages asks for a token even to restore a public package. Add the feed in a `nuget.config`
+beside the solution, and give it a token with `read:packages` (a personal access token, or
+`GITHUB_TOKEN` in Actions with `packages: read`):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+    <add key="blairham" value="https://nuget.pkg.github.com/blairham/index.json" />
+  </packageSources>
+  <packageSourceCredentials>
+    <blairham>
+      <add key="Username" value="%GITHUB_ACTOR%" />
+      <add key="ClearTextPassword" value="%GITHUB_TOKEN%" />
+    </blairham>
+  </packageSourceCredentials>
+</configuration>
+```
+
+### Against a local checkout
+
+To build a scenario against unreleased SDK changes, point it at a chaos-lab checkout instead, and
+only for that: a `ProjectReference` whose path is gone does not fail the build, so a moved or
+renamed SDK can leave a consumer quietly building against something else. Make the override
+explicit and fail loudly when it is wrong:
+
+```xml
+<ItemGroup Condition="'$(ChaosLabSdkPath)' == ''">
+  <PackageReference Include="ChaosLab.Sdk" Version="0.11.0" />
+</ItemGroup>
+<ItemGroup Condition="'$(ChaosLabSdkPath)' != ''">
+  <ProjectReference Include="$(ChaosLabSdkPath)/sdk/dotnet/ChaosLab.Sdk/ChaosLab.Sdk.csproj" />
+</ItemGroup>
+<Target Name="CheckChaosLabSdkPath" BeforeTargets="Restore;Build"
+        Condition="'$(ChaosLabSdkPath)' != '' And !Exists('$(ChaosLabSdkPath)/sdk/dotnet/ChaosLab.Sdk/ChaosLab.Sdk.csproj')">
+  <Error Text="ChaosLabSdkPath is $(ChaosLabSdkPath), which has no sdk/dotnet/ChaosLab.Sdk/ChaosLab.Sdk.csproj" />
+</Target>
+```
+
+`dotnet build -p:ChaosLabSdkPath=../chaos-lab` builds against the checkout; without it, the package.
+The examples in this repository use a plain `ProjectReference`, since they build with the SDK beside
+them.
+
 ## A scenario
 
 ```csharp

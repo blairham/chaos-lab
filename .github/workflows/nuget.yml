@@ -1,0 +1,77 @@
+name: NuGet
+
+# Publishes the .NET SDK, ChaosLab.Sdk, to GitHub Packages
+# (https://nuget.pkg.github.com/blairham) at the release version, so a .NET
+# scenario repo outside chaos-lab restores it by PackageReference instead of
+# pointing a ProjectReference at a sibling checkout.
+#
+# Like release.yml it is called from release-please.yml once a release is
+# tagged: there is one path to a release, and the package is versioned by the
+# tag release-please created (v0.11.0 publishes 0.11.0). It runs after
+# release.yml, so a release whose binaries failed to publish ships no package.
+# It is its own workflow rather than a job in release.yml, which only calls the
+# shared go-release.yml.
+#
+# Run it by hand (workflow_dispatch) only to republish from a tag that exists,
+# for instance after a failed push. A version GitHub Packages already holds is
+# skipped, not overwritten.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag to publish (e.g. v0.11.0). Must already exist."
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish (e.g. v0.11.0). Must already exist."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish ChaosLab.Sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # push to nuget.pkg.github.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: The package version is the tag's
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a vX.Y.Z release tag"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Read the dotnet version
+        id: dotnet
+        run: echo "version=$(awk '$1 == "dotnet" {print $2}' .tool-versions)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ steps.dotnet.outputs.version }}
+      - name: Pack
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: dotnet pack sdk/dotnet/ChaosLab.Sdk -c Release -p:Version="$VERSION" -o dist/nuget
+      - name: Push to GitHub Packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NUGET_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet nuget push "dist/nuget/ChaosLab.Sdk.$VERSION.nupkg" \
+            --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" \
+            --api-key "$NUGET_TOKEN" \
+            --skip-duplicate
