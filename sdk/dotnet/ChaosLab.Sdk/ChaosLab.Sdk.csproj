@@ -11,7 +11,9 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
-  <!-- NuGet metadata, for a local `dotnet pack`. Nothing publishes it yet. -->
+  <!-- NuGet metadata. Each release publishes the package to GitHub Packages at the release
+       version (.github/workflows/nuget.yml passes -p:Version); a local `dotnet pack` without
+       one is 0.0.0-dev. -->
   <PropertyGroup>
     <PackageId>ChaosLab.Sdk</PackageId>
     <Description>.NET SDK for chaos-lab scenarios: the Scenario and Target gRPC contract and the unix-socket serving core the chaos-lab-exec-scenario bridge talks to.</Description>

@@ -66,3 +66,15 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
     secrets: inherit
+
+  # The .NET SDK, ChaosLab.Sdk, on GitHub Packages at the same version. After
+  # the release job, so a release whose binaries failed ships no package.
+  nuget:
+    name: NuGet
+    needs: [release-please, release]
+    permissions:
+      contents: read
+      packages: write # nuget.pkg.github.com
+    uses: ./.github/workflows/nuget.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

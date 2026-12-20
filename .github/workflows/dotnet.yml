@@ -19,6 +19,7 @@ on:
       - internal/hostdeath/**
       - .tool-versions
       - .github/workflows/dotnet.yml
+      - .github/workflows/nuget.yml
   push:
     branches: [main]
   workflow_dispatch:
@@ -47,6 +48,10 @@ jobs:
           dotnet-version: ${{ steps.dotnet.outputs.version }}
       - name: Test the SDK
         run: dotnet test sdk/dotnet/ChaosLab.Sdk.Tests
+      # What nuget.yml publishes on a release, so a project change that breaks
+      # the package shows here rather than at release time.
+      - name: Pack the SDK
+        run: dotnet pack sdk/dotnet/ChaosLab.Sdk -c Release -p:Version=0.0.0-ci -o "$RUNNER_TEMP/nuget"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
