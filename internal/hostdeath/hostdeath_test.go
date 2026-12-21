@@ -288,6 +288,33 @@ contexts: [{name: fake, context: {cluster: fake}}]
 	if len(recs) != 1 || recs[0].Status != "ERROR" || recs[0].Summary != want {
 		t.Errorf("recorded %+v, want one ERROR saying %q", recs, want)
 	}
+	// The environment was torn down anyway (#65): by a new process of the
+	// provider, for the run the dead one provisioned.
+	var provisioned, torn []string
+	entries, err := os.ReadDir(markers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		switch name := e.Name(); {
+		case strings.HasPrefix(name, "provisioned-"):
+			provisioned = append(provisioned, strings.TrimPrefix(name, "provisioned-"))
+		case strings.HasPrefix(name, "teardown-"):
+			torn = append(torn, strings.TrimPrefix(name, "teardown-"))
+		}
+	}
+	if len(provisioned) != 1 || len(torn) != 1 {
+		t.Fatalf("provisioned %v, torn down %v; want one each", provisioned, torn)
+	}
+	runID, _, _ := strings.Cut(provisioned[0], ".")
+	tornID, tornPID, _ := strings.Cut(torn[0], ".")
+	if tornID != runID || tornPID == strconv.Itoa(provider) {
+		t.Errorf("torn down %s in pid %s; want run %s in a pid other than the dead provider's %d",
+			tornID, tornPID, runID, provider)
+	}
+	if !strings.Contains(out.String(), "torn down by a new provider process") {
+		t.Errorf("output does not say a new provider process tore down:\n%s", out.String())
+	}
 }
 
 // host is a running testdata/host, every scenario it was given inside Run.

@@ -168,6 +168,7 @@ func (c *RunCommand) Run(args []string) int {
 		Attach:          opts.Attach,
 		ProviderOptions: sel.Options,
 		Keep:            opts.Keep,
+		Relaunch:        relaunch(mgr, sel.Provider),
 		WorkDir:         opts.WorkDir,
 		NewTarget:       newKubeTarget,
 		BuiltinCaps:     kubetarget.BuiltinCaps,
@@ -323,4 +324,19 @@ func (s *uiSink) Step(text string) { s.m.UI.Output("  > " + text) }
 
 func (s *uiSink) Log(component, line string) {
 	s.m.UI.Output(fmt.Sprintf("  [%s] %s", component, line))
+}
+
+// relaunch starts a new process of the named provider, for tearing down after
+// the run's own died; nil for the built-in attach provider, which owns nothing.
+func relaunch(mgr *host.Manager, name string) func() (host.Provider, func(), error) {
+	if name == "" {
+		return nil
+	}
+	return func() (host.Provider, func(), error) {
+		lp, err := mgr.LoadProvider(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		return lp, lp.Close, nil
+	}
 }
