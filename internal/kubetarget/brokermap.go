@@ -43,7 +43,11 @@ type brokerMap map[string]brokerRoute
 
 // parseBrokerMap reads kafka.broker_map. An empty value is an empty map; an
 // entry that does not parse is an error naming it.
-func parseBrokerMap(v string) (brokerMap, error) {
+func parseBrokerMap(v string) (brokerMap, error) { return parseAddrMap("kafka."+brokerMapKey, v) }
+
+// parseAddrMap reads a map of advertised addresses in broker_map's syntax,
+// set as setting (kafka.broker_map, redis.node_map).
+func parseAddrMap(setting, v string) (brokerMap, error) {
 	m := brokerMap{}
 	for entry := range strings.SplitSeq(v, ",") {
 		entry = strings.TrimSpace(entry)
@@ -57,8 +61,8 @@ func parseBrokerMap(v string) (brokerMap, error) {
 			}
 		}
 		if why != "" {
-			return nil, fmt.Errorf("kafka.%s entry %q: %s; want <advertised host>[:<port>]=<namespace>/<service>[:<port>]",
-				brokerMapKey, entry, why)
+			return nil, fmt.Errorf("%s entry %q: %s; want <advertised host>[:<port>]=<namespace>/<service>[:<port>]",
+				setting, entry, why)
 		}
 		m[key] = rt
 	}
