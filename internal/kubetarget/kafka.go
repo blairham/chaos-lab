@@ -41,10 +41,11 @@ import (
 //	kafka.tls_ca                    a PEM bundle, inline or a path; default the system roots
 //	kafka.tls_insecure_skip_verify  "true": do not check certificates (a self-signed stand-in)
 //	kafka.username, kafka.password  SASL credentials
-//	kafka.sasl_mechanism            SCRAM-SHA-512 (the default, MSK's), SCRAM-SHA-256 or PLAIN
+//	kafka.sasl_mechanism            SCRAM-SHA-512 (the default, MSK's), SCRAM-SHA-256, PLAIN, or
+//	                                MSK's IAM: AWS_MSK_IAM or OAUTHBEARER, with kafka.aws_* (kafkaiam.go)
 //	kafka.broker_map                advertised name=<namespace>/<service>[:<port>],... (brokermap.go)
 //
-// Any tls_* key turns TLS on. MSK's IAM authentication is not supported.
+// Any tls_* key turns TLS on, and so does an IAM mechanism.
 //
 // A Kafka client dials the bootstrap server only to learn the brokers, then
 // dials each broker at the address it advertises. Inside a cluster that is a
@@ -112,7 +113,7 @@ func (t *Target) kafkaSource(ctx context.Context) (*kafkaClient, error) {
 	if ep == "" {
 		return nil, errNoEndpoint(chaos.EndpointKafka)
 	}
-	set, err := parseSettings(eps, chaos.EndpointKafka, "sasl_mechanism", brokerMapKey)
+	set, err := parseSettings(eps, chaos.EndpointKafka, kafkaKeys...)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +121,7 @@ func (t *Target) kafkaSource(ctx context.Context) (*kafkaClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	mech, err := saslMechanism(set, eps[chaos.EndpointKafka+".sasl_mechanism"])
+	mech, err := saslMechanism(ctx, &set, eps)
 	if err != nil {
 		return nil, err
 	}
@@ -243,9 +244,14 @@ func (kc *kafkaClient) allBrokersAnswer(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// saslMechanism is the SASL option the settings ask for; none without a user.
-func saslMechanism(set clientSettings, mechanism string) ([]kgo.Opt, error) {
-	mechanism = strings.ToUpper(strings.TrimSpace(mechanism))
+// saslMechanism is the SASL option the settings ask for: none without a
+// user, unless the mechanism is one of MSK's IAM ones (kafkaiam.go), which
+// also turns TLS on.
+func saslMechanism(ctx context.Context, set *clientSettings, eps map[string]string) ([]kgo.Opt, error) {
+	mechanism := strings.ToUpper(strings.TrimSpace(eps[chaos.EndpointKafka+".sasl_mechanism"]))
+	if iamMechanism(mechanism) {
+		return kafkaIAM(ctx, set, mechanism, eps)
+	}
 	if set.username == "" {
 		if mechanism != "" {
 			return nil, errors.New("kafka.sasl_mechanism is set but kafka.username is not")
@@ -261,7 +267,10 @@ func saslMechanism(set clientSettings, mechanism string) ([]kgo.Opt, error) {
 	case "PLAIN":
 		return []kgo.Opt{kgo.SASL(plain.Auth{User: set.username, Pass: set.password}.AsMechanism())}, nil
 	default:
-		return nil, fmt.Errorf("kafka.sasl_mechanism %q: want SCRAM-SHA-512, SCRAM-SHA-256 or PLAIN", mechanism)
+		return nil, fmt.Errorf(
+			"kafka.sasl_mechanism %q: want SCRAM-SHA-512, SCRAM-SHA-256, PLAIN, AWS_MSK_IAM or OAUTHBEARER",
+			mechanism,
+		)
 	}
 }
 

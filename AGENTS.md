@@ -361,10 +361,14 @@ either prefix is an error, so a typo is never a silent plaintext client:
 | `tls_ca` | a PEM bundle, inline or a file path; default the system roots |
 | `tls_insecure_skip_verify` | `true`: no certificate check (self-signed stand-ins) |
 | `username`, `password` | Redis: the ACL user and AUTH token. Kafka: SASL credentials. |
-| `sasl_mechanism` (kafka only) | `SCRAM-SHA-512` (default, MSK's), `SCRAM-SHA-256` or `PLAIN` |
+| `sasl_mechanism` (kafka only) | `SCRAM-SHA-512` (default, MSK's), `SCRAM-SHA-256`, `PLAIN`, or MSK's IAM: `AWS_MSK_IAM` or `OAUTHBEARER` (below) |
+| `aws_access_key_id`, `aws_secret_access_key`, `aws_session_token` (kafka only) | IAM: static credentials; without them, the standard AWS chain (environment, shared config and credentials files, SSO, IMDS) |
+| `aws_region` (kafka only) | IAM: the region `OAUTHBEARER` signs in; default the chain's |
 | `broker_map` (kafka only) | `<advertised host>[:<port>]=<namespace>/<service>[:<port>],...`: the Service that answers for each broker name (see below) |
 
-Not supported: MSK IAM auth, and Redis cluster mode (several shards behind a configuration endpoint).
+**MSK IAM** (`kafkaiam.go`, port 9098): both mechanisms carry the same SigV4 signature for the broker dialed, `AWS_MSK_IAM` as franz-go's Go clients send it and `OAUTHBEARER` as AWS's signer library (the Java, Node and .NET clients) does, so a scenario can drive a cluster the way the service under test does. TLS is always on, as MSK offers IAM only over TLS, and `username` is refused beside it. A kind-aws stand-in with `sasl.iam` is driven the same way, with a `podIdentity` association's static keys from the instance's `kind-aws-iam` Secret; bootstrap at a broker's MSK name, with `broker_map` naming its Service, so the certificate and the signed host match (`TestIntegrationKafkaMSKIAM`, gated on `CHAOS_LAB_IT_MSK_IAM`).
+
+Not supported: Redis cluster mode (several shards behind a configuration endpoint).
 **Each capability is advertised only when its endpoint answered** when the Target started (Redis PING;
 for Kafka, API versions from *every* broker the metadata names), within `brokerCheck`, and an
 environment's own claim of either is ignored. A primitive without its endpoint is FailedPrecondition
