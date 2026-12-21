@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.11.0](https://github.com/blairham/chaos-lab/compare/v0.10.0...v0.11.0) (2026-12-21)
+
+
+### Added
+
+* **host:** tear down with a new provider process when the provider died ([#85](https://github.com/blairham/chaos-lab/issues/85)) ([6190404](https://github.com/blairham/chaos-lab/commit/61904044ae63443df306147005b278c9657a008d))
+* **kubetarget:** drive ElastiCache with cluster mode enabled ([#83](https://github.com/blairham/chaos-lab/issues/83)) ([6c6583c](https://github.com/blairham/chaos-lab/commit/6c6583c8a00c88f70b417496c1d199c63e70ca9a))
+* **kubetarget:** drive MSK clusters with IAM access control ([#81](https://github.com/blairham/chaos-lab/issues/81)) ([d178548](https://github.com/blairham/chaos-lab/commit/d1785482c6e916c6aea398bed095ff8e705c62d2))
+* **rig:** knobs for a Kafka quorum, a readiness probe and a TLS control plane ([#84](https://github.com/blairham/chaos-lab/issues/84)) ([0bc1069](https://github.com/blairham/chaos-lab/commit/0bc1069d5fef13dbca16d60a3325cf1b7a2cbbee))
+
 ## [0.10.0](https://github.com/blairham/chaos-lab/compare/v0.9.0...v0.10.0) (2026-12-18)
 
 
