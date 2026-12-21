@@ -28,6 +28,21 @@
 //	extra_ports    more container ports the component serves, 9401,9500,...
 //	               (other services dial them by service name)
 //	ready_path     the path HttpReady asks for
+//	readiness_http_path
+//	               a path the cluster's own readiness probe GETs on http_port,
+//	               so a replica that reports not ready leaves its Service;
+//	               rendered as x-kind-compose readinessHTTP, which kind-compose
+//	               (every provider's runtime) makes an httpGet probe. Needs
+//	               http_port. Not ready_path, which only the host polls
+//	tls            "true": http_port serves TLS; the host asks it over https,
+//	               and readiness_http_path's probe is HTTPS
+//	kafka_broker   "true": a Kafka broker, one of Project.KafkaBrokers; the
+//	               component named kafka is one unless this says "false"
+//
+// Two knobs a scenario might reach for are refused with what to do instead:
+// stateful_replicas (declare one component per broker: kafka, kafka-1,
+// kafka-2, with kafka_broker) and publish_not_ready (every backend already
+// resolves a container before it is ready).
 //
 // Anything else is an error: a knob that did nothing would leave the scenario
 // testing an environment it did not ask for.
@@ -65,6 +80,10 @@ type Component struct {
 	// HTTPPort is the container port HTTP primitives use; 0 when the
 	// scenario named none.
 	HTTPPort int32
+	// TLS is HTTPPort serving TLS: the descriptor's ComponentRef.http_tls.
+	TLS bool
+	// KafkaBroker is the component being a Kafka broker.
+	KafkaBroker bool
 }
 
 // Project is a rendered environment.
@@ -74,6 +93,39 @@ type Project struct {
 	// YAML is the compose file. It names no project: the provider does, after
 	// the run id. It can hold secrets passed as environment variables.
 	YAML []byte
+}
+
+// KafkaBrokers are the components that are Kafka brokers, sorted: the
+// services whose endpoints a provider joins into the kafka bootstrap list.
+func (p *Project) KafkaBrokers() []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(p.Components)) {
+		if p.Components[name].KafkaBroker {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// refused are knobs a scenario might reach for that the rig does not take,
+// with what to do instead.
+var refused = map[string]string{
+	"stateful_replicas": "declare one component per broker (kafka, kafka-1, kafka-2) and mark the extra ones " +
+		"kafka_broker; each is then its own stable name on every backend",
+	"publish_not_ready": "every backend already resolves a container before it is ready (docker's DNS does, " +
+		"and kind-compose's Services publish not-ready addresses), so a KRaft quorum forms without it",
+}
+
+// kindCompose is the x-kind-compose block: what kind-compose, which every
+// provider runs a rig through, does on Kubernetes that compose cannot say.
+type kindCompose struct {
+	ReadinessHTTP *readinessHTTP `json:"readinessHTTP,omitempty"`
+}
+
+type readinessHTTP struct {
+	Path   string `json:"path"`
+	Scheme string `json:"scheme,omitempty"`
+	Port   int32  `json:"port"`
 }
 
 type composeFile struct {
@@ -94,6 +146,7 @@ type service struct {
 	Command     []string              `json:"command,omitempty"`
 	Expose      []string              `json:"expose,omitempty"`
 	Volumes     []volume              `json:"volumes,omitempty"`
+	KindCompose *kindCompose          `json:"x-kind-compose,omitempty"`
 }
 
 type build struct {
@@ -141,6 +194,36 @@ type knobs struct {
 	comp    *Component
 	all     map[string]bool
 	baseDir string
+	// readinessPath is readiness_http_path, rendered once every knob is in,
+	// as it needs http_port and tls.
+	readinessPath string
+}
+
+// parseBool is a boolean knob: true or false, as strconv spells them.
+func parseBool(v string) (bool, error) {
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%q: want true or false", v)
+	}
+	return b, nil
+}
+
+// readinessProbe renders readiness_http_path on the service, over http_port.
+func (k *knobs) readinessProbe() error {
+	if k.readinessPath == "" {
+		return nil
+	}
+	if k.comp.HTTPPort == 0 {
+		return errors.New("readiness_http_path needs http_port: the port the probe asks")
+	}
+	scheme := "HTTP"
+	if k.comp.TLS {
+		scheme = "HTTPS"
+	}
+	k.svc.KindCompose = &kindCompose{ReadinessHTTP: &readinessHTTP{
+		Path: k.readinessPath, Scheme: scheme, Port: k.comp.HTTPPort,
+	}}
+	return nil
 }
 
 // setters apply a knob. They are the whole vocabulary: a knob missing here is
@@ -162,6 +245,15 @@ var setters = map[string]func(*knobs, string) error{
 	"http_port":   (*knobs).httpPort,
 	"extra_ports": (*knobs).extraPorts,
 	"ready_path":  (*knobs).readyPath,
+	"readiness_http_path": func(k *knobs, v string) error {
+		if !strings.HasPrefix(v, "/") {
+			return fmt.Errorf("%q: want a path starting with /", v)
+		}
+		k.readinessPath = v
+		return nil
+	},
+	"tls":          func(k *knobs, v string) (err error) { k.comp.TLS, err = parseBool(v); return err },
+	"kafka_broker": func(k *knobs, v string) (err error) { k.comp.KafkaBroker, err = parseBool(v); return err },
 }
 
 // Compose renders spec. Its errors name the component and the knob.
@@ -187,13 +279,16 @@ func Compose(spec *chaos.RigSpec, o Options) (*Project, error) {
 	file := &composeFile{Services: map[string]*service{}, Volumes: map[string]struct{}{}}
 	p := &Project{Components: map[string]Component{}}
 	for _, name := range spec.GetComponents() {
-		comp := Component{}
+		comp := Component{KafkaBroker: name == "kafka"}
 		svc := &service{Restart: "always", Environment: spec.GetEnvOverrides()[name].GetEnv()}
 		k := &knobs{file: file, svc: svc, comp: &comp, all: all, baseDir: o.BaseDir}
 		for _, knob := range slices.Sorted(maps.Keys(byComponent[name])) {
 			if serr := setters[knob](k, byComponent[name][knob]); serr != nil {
 				return nil, fmt.Errorf("rig: %s.%s: %w", name, knob, serr)
 			}
+		}
+		if rerr := k.readinessProbe(); rerr != nil {
+			return nil, fmt.Errorf("rig: %s.readiness_http_path: %w", name, rerr)
 		}
 		if cerr := checkSource(svc); cerr != nil {
 			return nil, fmt.Errorf("rig: component %q %w", name, cerr)
@@ -218,6 +313,9 @@ func splitKnobs(in map[string]string, components map[string]bool) (map[string]ma
 		comp, knob := key[:i], key[i+1:]
 		if !components[comp] {
 			return nil, fmt.Errorf("rig: knob %q: the scenario declares no component %q", key, comp)
+		}
+		if instead, ok := refused[knob]; ok {
+			return nil, fmt.Errorf("rig: knob %q is not supported: %s", key, instead)
 		}
 		if setters[knob] == nil {
 			return nil, fmt.Errorf("rig: knob %q is not supported (supported: %s)",

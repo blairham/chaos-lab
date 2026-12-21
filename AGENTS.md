@@ -311,6 +311,18 @@ until the revert, and every answer is timed, so a component that waits out a con
 records each restart and each change an observer reports, as seconds since the cut: run at several lengths, it finds
 how long a component tolerates losing a dependency).
 
+**A component's HTTP port can serve TLS** (`ComponentRef.http_tls`, the rig's `tls` knob): HttpReady,
+HttpRequest and PodMetric on that port then use https, without checking the certificate, since the forward's
+127.0.0.1 matches none and a control plane's certificate is its own. Other ports are unaffected.
+
+**Rig knobs for richer shapes** (#78). `readiness_http_path` is the cluster's own readiness probe, an httpGet on
+`http_port` (HTTPS with `tls`), rendered as kind-compose's `x-kind-compose.readinessHTTP`, since every provider runs a
+rig through kind-compose; `ready_path` stays the host's poll. `kafka_broker` marks a broker, `kafka` is one unless it
+says `false`, and `Project.KafkaBrokers` lists them for the provider to join into the `kafka` endpoint. Two knobs
+are refused with the alternative: `stateful_replicas` (one component per broker gives each a stable name on every
+backend) and `publish_not_ready` (docker's DNS and kind-compose's Services already resolve a container before it is
+ready).
+
 **PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
 `/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
 port, and parses the text exposition format itself (no Prometheus dependency). A metric the component

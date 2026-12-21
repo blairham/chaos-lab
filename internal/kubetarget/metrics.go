@@ -91,7 +91,7 @@ func (t *Target) scrapePort(ctx context.Context, req *chaos.HttpReq, port int) (
 		return nil, err
 	}
 	defer stop()
-	return send(ctx, addr, req)
+	return send(ctx, addr, req, false) // another port than the HTTP port: never TLS
 }
 
 // selectSeries reads a text exposition and returns name's series that carry

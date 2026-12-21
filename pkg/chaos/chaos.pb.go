@@ -3467,7 +3467,11 @@ type ComponentRef struct {
 	// else the pod's only container.
 	Container string `protobuf:"bytes,6,opt,name=container,proto3" json:"container,omitempty"`
 	// HttpReady's path. "" = "/ready".
-	ReadyPath     string `protobuf:"bytes,7,opt,name=ready_path,json=readyPath,proto3" json:"ready_path,omitempty"`
+	ReadyPath string `protobuf:"bytes,7,opt,name=ready_path,json=readyPath,proto3" json:"ready_path,omitempty"`
+	// The HTTP port serves TLS: HttpReady, HttpRequest and PodMetric on it use
+	// https, without checking the certificate (a component's own, self-signed
+	// control plane). Other ports are unaffected.
+	HttpTls       bool `protobuf:"varint,8,opt,name=http_tls,json=httpTls,proto3" json:"http_tls,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3549,6 +3553,13 @@ func (x *ComponentRef) GetReadyPath() string {
 		return x.ReadyPath
 	}
 	return ""
+}
+
+func (x *ComponentRef) GetHttpTls() bool {
+	if x != nil {
+		return x.HttpTls
+	}
+	return false
 }
 
 var File_chaos_proto protoreflect.FileDescriptor
@@ -3824,7 +3835,7 @@ const file_chaos_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2\x16.chaoslab.ComponentRefR\x05value:\x028\x01\x1a<\n" +
 	"\x0eEndpointsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcf\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xea\x02\n" +
 	"\fComponentRef\x12@\n" +
 	"\bselector\x18\x01 \x03(\v2$.chaoslab.ComponentRef.SelectorEntryR\bselector\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12#\n" +
@@ -3833,7 +3844,8 @@ const file_chaos_proto_rawDesc = "" +
 	"\thttp_port\x18\x05 \x01(\x05R\bhttpPort\x12\x1c\n" +
 	"\tcontainer\x18\x06 \x01(\tR\tcontainer\x12\x1d\n" +
 	"\n" +
-	"ready_path\x18\a \x01(\tR\treadyPath\x1a;\n" +
+	"ready_path\x18\a \x01(\tR\treadyPath\x12\x19\n" +
+	"\bhttp_tls\x18\b \x01(\bR\ahttpTls\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01*\xd9\x01\n" +
