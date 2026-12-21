@@ -80,7 +80,7 @@ type Target struct {
 	// brokerCheck bounds how long New waits for the Kafka and Redis
 	// endpoints to answer.
 	brokerCheck  time.Duration
-	redis        *redis.Client // nil: no redis capability, for redisErr
+	redis        redis.UniversalClient // nil: no redis capability, for redisErr
 	redisErr     error
 	kafka        *kafkaClient // nil: no kafka-admin capability, for kafkaErr
 	kafkaErr     error
