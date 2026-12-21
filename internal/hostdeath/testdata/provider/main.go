@@ -46,7 +46,11 @@ func (block) Attach(context.Context, map[string]string) (*provider.Environment, 
 	return nil, provider.ErrNotSupported
 }
 
-func (block) Teardown(context.Context, *provider.TeardownRequest, provider.Progress) error { return nil }
+// Teardown marks that it ran, for which run, in which process.
+func (block) Teardown(_ context.Context, req *provider.TeardownRequest, _ provider.Progress) error {
+	mark("teardown-" + req.GetRunId())
+	return nil
+}
 
 // Abandon marks that it ran: the host died holding this provider's runs.
 func (block) Abandon(context.Context) { mark("abandoned") }

@@ -85,8 +85,12 @@ type RunOptions struct {
 	WorkDir         string
 	BuiltinCaps     []string
 	Extensions      []*LoadedExtension
-	Attach          bool
-	Keep            bool
+	// Relaunch starts a new process of the run's provider and returns it with
+	// its close, for tearing the environment down when the provider died
+	// during the run. Nil when the provider cannot be started again.
+	Relaunch func() (Provider, func(), error)
+	Attach   bool
+	Keep     bool
 }
 
 // Catalog is a scenario together with the plugin binary that serves it.
@@ -270,6 +274,7 @@ func environment(
 		teardown = deferTeardown(
 			ctx,
 			opts.Provider,
+			opts.Relaunch,
 			&chaos.TeardownRequest{RunId: runID, Options: opts.ProviderOptions},
 			sink,
 		)
@@ -455,8 +460,13 @@ const teardownTimeout = 5 * time.Minute
 // what is canceled when a run is interrupted (SIGINT), and a teardown on it
 // would fail at once and leave the environment up. A teardown error is reported
 // to the sink, never discarded: it means an environment may still be standing.
-// A provider whose process is gone is not asked; that is reported the same way.
-func deferTeardown(ctx context.Context, p Provider, req *chaos.TeardownRequest, sink Sink) func() {
+// A provider whose process is gone is not asked: a new process of it is
+// started with relaunch, once, and asked instead, since Teardown needs only the
+// run id and the options. Without relaunch, or when that fails or the new
+// process dies too, it is reported the same way, never retried.
+func deferTeardown(
+	ctx context.Context, p Provider, relaunch func() (Provider, func(), error), req *chaos.TeardownRequest, sink Sink,
+) func() {
 	report := func(msg string) {
 		if sink != nil {
 			sink.Step(msg)
@@ -465,16 +475,32 @@ func deferTeardown(ctx context.Context, p Provider, req *chaos.TeardownRequest, 
 		slog.Warn(msg)
 	}
 	return func() {
+		id := req.GetRunId()
 		if newProviderWatch(p, "").died() != nil {
-			report("the provider is gone, so environment " + req.GetRunId() +
-				" was not torn down: it may still be up unless the provider cleans up after itself")
-			return
+			if relaunch == nil {
+				report("the provider is gone, so environment " + id +
+					" was not torn down: it may still be up unless the provider cleans up after itself")
+				return
+			}
+			note(sink, "the provider died, so environment "+id+" is torn down by a new provider process")
+			fresh, closeFresh, err := relaunch()
+			if err != nil {
+				report(fmt.Sprintf("the provider died and could not be started again, so environment %s "+
+					"was not torn down: it may still be up: %v", id, err))
+				return
+			}
+			defer closeFresh()
+			p = fresh
 		}
-		note(sink, "tearing down environment "+req.GetRunId())
+		note(sink, "tearing down environment "+id)
 		tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
 		defer cancel()
 		if err := p.Teardown(tctx, req, sink); err != nil {
-			report(fmt.Sprintf("teardown failed, environment %s may still be up: %v", req.GetRunId(), err))
+			var de *ProviderDiedError
+			if errors.As(newProviderWatch(p, "").died(), &de) {
+				err = fmt.Errorf("%w (the provider process exited: %s)", err, de.Status)
+			}
+			report(fmt.Sprintf("teardown failed, environment %s may still be up: %v", id, err))
 		}
 	}
 }

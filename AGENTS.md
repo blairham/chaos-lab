@@ -268,7 +268,11 @@ no verdict is a FAIL; a plugin that crashes mid-run is a recorded FAIL.
 (`internal/host/provider_process.go`), so its exit cancels the run at once, with the exit status in the
 message; the run is recorded as `ERROR` and exits 1. Any verdict but a PASS that raced the death is
 replaced: an environment on its way out fails scenarios and looks as if it lacked capabilities. A dead
-provider is not asked to tear down; the run says the environment may still be up.
+provider is not asked to tear down. Instead `run` starts **a new process of it**, once, and asks that one
+(`RunOptions.Relaunch`), since Teardown needs only the run id and the options; the run is still the same
+`ERROR`. Not for `-keep` or an attached run. When the new process cannot start or dies in turn, that is
+reported, the run says the environment may still be up, and nothing is retried
+(`TestKilledProviderFailsTheRun` kills a real provider and sees the teardown in another pid).
 
 `chaos-lab run` exits 0 for PASS (and SKIP unless `-fail-on-skip`), 1 for FAIL, an unknown status,
 or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
