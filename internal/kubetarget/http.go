@@ -6,6 +6,7 @@ package kubetarget
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -106,14 +107,18 @@ func (t *Target) HttpRequest(ctx context.Context, req *chaos.HttpReq) (*chaos.Ht
 			return nil, err
 		}
 		defer stop()
-		return send(ctx, addr, req)
+		return send(ctx, addr, req, ref.GetHttpTls())
 	}
 
+	ref, _, err := t.component(req.GetComponent())
+	if err != nil {
+		return nil, err
+	}
 	addr, err := t.componentForward(ctx, req.GetComponent())
 	if err != nil {
 		return nil, err
 	}
-	resp, err := send(ctx, addr, req)
+	resp, err := send(ctx, addr, req, ref.GetHttpTls())
 	if err == nil || !transportFailure(err) {
 		return resp, err
 	}
@@ -122,7 +127,7 @@ func (t *Target) HttpRequest(ctx context.Context, req *chaos.HttpReq) (*chaos.Ht
 	if ferr != nil {
 		return nil, err // the original failure is what the caller was doing
 	}
-	return send(ctx, addr, req)
+	return send(ctx, addr, req, ref.GetHttpTls())
 }
 
 // componentForward returns the component's cached forward, opening one to a
@@ -214,7 +219,10 @@ func transportFailure(err error) bool {
 	return errors.As(err, &ne) || errors.As(err, &ue) || errors.Is(err, io.EOF)
 }
 
-func send(ctx context.Context, addr string, req *chaos.HttpReq) (*chaos.HttpResp, error) {
+// send makes req to addr, the component's forward: over TLS, unverified, when
+// secure (ComponentRef.http_tls), as the forward's 127.0.0.1 matches no
+// certificate and a control plane's is its own.
+func send(ctx context.Context, addr string, req *chaos.HttpReq, secure bool) (*chaos.HttpResp, error) {
 	method := req.GetMethod()
 	if method == "" {
 		method = http.MethodGet
@@ -223,14 +231,22 @@ func send(ctx context.Context, addr string, req *chaos.HttpReq) (*chaos.HttpResp
 	if len(req.GetBody()) > 0 {
 		body = bytes.NewReader(req.GetBody())
 	}
-	r, err := http.NewRequestWithContext(ctx, method, "http://"+addr+req.GetPath(), body)
+	scheme, client := "http://", &http.Client{Timeout: requestTimeout}
+	if secure {
+		scheme = "https://"
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: true, //nolint:gosec // opt-in per component; see send
+		}}
+	}
+	r, err := http.NewRequestWithContext(ctx, method, scheme+addr+req.GetPath(), body)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	for k, v := range req.GetHeaders() {
 		r.Header.Set(k, v)
 	}
-	resp, err := (&http.Client{Timeout: requestTimeout}).Do(r)
+	resp, err := client.Do(r)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s%s: %w", method, req.GetComponent(), req.GetPath(), err)
 	}
