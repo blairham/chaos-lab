@@ -594,4 +594,8 @@ message ComponentRef {
   string container = 6;
   // HttpReady's path. "" = "/ready".
   string ready_path = 7;
+  // The HTTP port serves TLS: HttpReady, HttpRequest and PodMetric on it use
+  // https, without checking the certificate (a component's own, self-signed
+  // control plane). Other ports are unaffected.
+  bool http_tls = 8;
 }

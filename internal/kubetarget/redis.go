@@ -34,8 +34,8 @@ import (
 //	redis.username                  the ACL user (ElastiCache RBAC); default "default"
 //	redis.password                  the AUTH token
 //
-// Any tls_* key turns TLS on. Cluster mode (several shards behind a
-// configuration endpoint) is not supported: the client is a single-node one.
+// Any tls_* key turns TLS on. Cluster mode, with redis.cluster and
+// redis.node_map, is in rediscluster.go.
 
 // redisForward is the Redis port-forward's key in Target.forwards.
 const redisForward = "\x00redis"
@@ -85,7 +85,7 @@ func serverName(a endpointAddr) string {
 // redisSource builds the Redis client and checks the server answers PING
 // within brokerCheck. It is nil, with the reason, when there is no endpoint
 // or it does not answer, and then redis is not advertised.
-func (t *Target) redisSource(ctx context.Context) (*redis.Client, error) {
+func (t *Target) redisSource(ctx context.Context) (redis.UniversalClient, error) {
 	eps := t.env.GetEndpoints()
 	ep := eps[chaos.EndpointRedis]
 	if ep == "" {
@@ -95,29 +95,30 @@ func (t *Target) redisSource(ctx context.Context) (*redis.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	set, err := parseSettings(eps, chaos.EndpointRedis)
+	set, err := parseSettings(eps, chaos.EndpointRedis, redisClusterKey, redisNodeMapKey)
 	if err != nil {
 		return nil, err
 	}
-	name := serverName(a)
-	cl := redis.NewClient(&redis.Options{
-		Addr:     a.String(),
-		Username: set.username,
-		Password: set.password,
-		// No CLIENT SETINFO: older servers and stand-ins answer it with an error.
-		DisableIdentity: true,
-		DialTimeout:     dialTimeout,
-		Dialer: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			conn, derr := t.dialEndpoint(ctx, redisForward, a)
-			if derr != nil {
-				return nil, derr
-			}
-			return set.wrapTLS(ctx, conn, name)
-		},
-	})
+	cluster, err := redisIsCluster(a, strings.TrimSpace(eps[chaos.EndpointRedis+"."+redisClusterKey]))
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := parseAddrMap(chaos.EndpointRedis+"."+redisNodeMapKey, eps[chaos.EndpointRedis+"."+redisNodeMapKey])
+	if err != nil {
+		return nil, err
+	}
+	if len(nodes) > 0 && !cluster {
+		return nil, fmt.Errorf("redis.%s is set but %s is not a cluster (set redis.%s)", redisNodeMapKey, a, redisClusterKey)
+	}
+	var cl redis.UniversalClient
+	if cluster {
+		cl = t.redisClusterClient(a, set, nodes)
+	} else {
+		cl = t.redisNodeClient(a, set)
+	}
 	var last error
 	err = wait.PollUntilContextTimeout(ctx, time.Second, t.brokerCheck, true, func(ctx context.Context) (bool, error) {
-		perr := cl.Ping(ctx).Err()
+		perr := pingRedis(ctx, cl)
 		if perr != nil && ctx.Err() == nil {
 			last = perr // the poll's own deadline is not the reason
 		}
@@ -149,7 +150,7 @@ func authRefused(err error) bool {
 }
 
 // redisClient is the client, or FailedPrecondition saying why there is none.
-func (t *Target) redisClient() (*redis.Client, error) {
+func (t *Target) redisClient() (redis.UniversalClient, error) {
 	if t.redis == nil {
 		reason := t.redisErr
 		if reason == nil {
@@ -199,7 +200,8 @@ func (t *Target) RedisSAdd(ctx context.Context, kv *chaos.RedisKV) (*chaos.Empty
 }
 
 // RedisScan returns the keys matching a glob, sorted, each once. It walks
-// SCAN to the end rather than calling KEYS, which blocks the server.
+// SCAN to the end rather than calling KEYS, which blocks the server, on every
+// primary of a cluster.
 func (t *Target) RedisScan(ctx context.Context, req *chaos.RedisPattern) (*chaos.RedisKeys, error) {
 	cl, err := t.redisClient()
 	if err != nil {
@@ -209,19 +211,36 @@ func (t *Target) RedisScan(ctx context.Context, req *chaos.RedisPattern) (*chaos
 	if pattern == "" {
 		pattern = "*"
 	}
-	seen := map[string]bool{}
-	keys := []string{}
-	it := cl.Scan(ctx, 0, pattern, 1000).Iterator()
-	for k := range it.Vals(ctx) {
-		// SCAN may return a key more than once.
-		if !seen[k] {
-			seen[k] = true
-			keys = append(keys, k)
-		}
-	}
-	if err := it.Err(); err != nil {
+	keys, err := scanRedis(ctx, cl, pattern)
+	if err != nil {
 		return nil, redisError(ctx, "scan", pattern, err)
 	}
+	// SCAN may return a key more than once.
 	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	if keys == nil {
+		keys = []string{}
+	}
 	return &chaos.RedisKeys{Keys: keys}, nil
+}
+
+// redisNodeClient is the client for a single server (cluster mode disabled):
+// every connection goes to the endpoint.
+func (t *Target) redisNodeClient(a endpointAddr, set clientSettings) *redis.Client {
+	name := serverName(a)
+	return redis.NewClient(&redis.Options{
+		Addr:     a.String(),
+		Username: set.username,
+		Password: set.password,
+		// No CLIENT SETINFO: older servers and stand-ins answer it with an error.
+		DisableIdentity: true,
+		DialTimeout:     dialTimeout,
+		Dialer: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			conn, derr := t.dialEndpoint(ctx, redisForward, a)
+			if derr != nil {
+				return nil, derr
+			}
+			return set.wrapTLS(ctx, conn, name)
+		},
+	})
 }

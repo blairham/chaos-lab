@@ -177,7 +177,7 @@ func TestRefusals(t *testing.T) {
 	}{
 		"no components":      {spec(nil), "no components"},
 		"duplicate":          {spec(map[string]string{"a.image": "x"}, "a", "a"), "declared twice"},
-		"unsupported knob":   {spec(map[string]string{"a.image": "x", "a.tls": "true"}, "a"), `"a.tls" is not supported`},
+		"unsupported knob":   {spec(map[string]string{"a.image": "x", "a.tsl": "true"}, "a"), `"a.tsl" is not supported`},
 		"knob of a stranger": {spec(map[string]string{"a.image": "x", "b.image": "y"}, "a"), `no component "b"`},
 		"no dot":             {spec(map[string]string{"image": "x"}, "a"), "want <component>.<knob>"},
 		"no image":           {spec(nil, "a"), "neither an image nor a build"},

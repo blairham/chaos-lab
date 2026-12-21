@@ -315,6 +315,18 @@ until the revert, and every answer is timed, so a component that waits out a con
 records each restart and each change an observer reports, as seconds since the cut: run at several lengths, it finds
 how long a component tolerates losing a dependency).
 
+**A component's HTTP port can serve TLS** (`ComponentRef.http_tls`, the rig's `tls` knob): HttpReady,
+HttpRequest and PodMetric on that port then use https, without checking the certificate, since the forward's
+127.0.0.1 matches none and a control plane's certificate is its own. Other ports are unaffected.
+
+**Rig knobs for richer shapes** (#78). `readiness_http_path` is the cluster's own readiness probe, an httpGet on
+`http_port` (HTTPS with `tls`), rendered as kind-compose's `x-kind-compose.readinessHTTP`, since every provider runs a
+rig through kind-compose; `ready_path` stays the host's poll. `kafka_broker` marks a broker, `kafka` is one unless it
+says `false`, and `Project.KafkaBrokers` lists them for the provider to join into the `kafka` endpoint. Two knobs
+are refused with the alternative: `stateful_replicas` (one component per broker gives each a stable name on every
+backend) and `publish_not_ready` (docker's DNS and kind-compose's Services already resolve a container before it is
+ready).
+
 **PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
 `/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
 port, and parses the text exposition format itself (no Prometheus dependency). A metric the component
@@ -369,10 +381,22 @@ either prefix is an error, so a typo is never a silent plaintext client:
 | `aws_access_key_id`, `aws_secret_access_key`, `aws_session_token` (kafka only) | IAM: static credentials; without them, the standard AWS chain (environment, shared config and credentials files, SSO, IMDS) |
 | `aws_region` (kafka only) | IAM: the region `OAUTHBEARER` signs in; default the chain's |
 | `broker_map` (kafka only) | `<advertised host>[:<port>]=<namespace>/<service>[:<port>],...`: the Service that answers for each broker name (see below) |
+| `cluster` (redis only) | `true`: a cluster (cluster mode enabled), whatever the endpoint is called; default: when its host starts with `clustercfg.` |
+| `node_map` (redis only) | `<node host>[:<port>]=<namespace>/<service or pod.service>[:<port>],...`: where each cluster node is reached (below) |
 
 **MSK IAM** (`kafkaiam.go`, port 9098): both mechanisms carry the same SigV4 signature for the broker dialed, `AWS_MSK_IAM` as franz-go's Go clients send it and `OAUTHBEARER` as AWS's signer library (the Java, Node and .NET clients) does, so a scenario can drive a cluster the way the service under test does. TLS is always on, as MSK offers IAM only over TLS, and `username` is refused beside it. A kind-aws stand-in with `sasl.iam` is driven the same way, with a `podIdentity` association's static keys from the instance's `kind-aws-iam` Secret; bootstrap at a broker's MSK name, with `broker_map` naming its Service, so the certificate and the signed host match (`TestIntegrationKafkaMSKIAM`, gated on `CHAOS_LAB_IT_MSK_IAM`).
 
-Not supported: Redis cluster mode (several shards behind a configuration endpoint).
+**Redis cluster mode** (`rediscluster.go`): ElastiCache with cluster mode enabled shards keys over several primaries
+behind a configuration endpoint. The endpoint is a cluster when its host starts with `clustercfg.`, or when
+`redis.cluster` is `true` (`false` overrides the name). It is then driven by a go-redis `ClusterClient`, which follows
+`MOVED` and `ASK`; redis is offered only once every shard's primary and replicas answer PING, and RedisScan walks every
+primary. `redis.node_map`, in `broker_map`'s syntax, says where each node is reached, for a stand-in whose nodes carry
+names only the cluster's DNS rewrites. A target may be a Service or a StatefulSet pod as `<pod>.<service>`, and the
+configuration endpoint may be mapped too. kind-aws names its nodes `<group>-<shard>-<node>` after AWS, each a pod of
+`elasticache-<group>`. A node the map does not name is dialed as it announces itself with a direct endpoint, and through
+the API server (a pod IP, a cluster DNS name) with an in-cluster one. TLS checks each node's own name
+(`TestIntegrationRedisCluster`, gated on `CHAOS_LAB_IT_REDIS_CLUSTER`).
+
 **Each capability is advertised only when its endpoint answered** when the Target started (Redis PING;
 for Kafka, API versions from *every* broker the metadata names), within `brokerCheck`, and an
 environment's own claim of either is ignored. A primitive without its endpoint is FailedPrecondition
