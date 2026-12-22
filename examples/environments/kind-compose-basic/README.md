@@ -16,8 +16,8 @@ Mesh, which the provider installs on kind clusters.
 
 ## Run it
 
-From the chaos-lab root, after `make build examples`, with `kind-compose` (with `describe`) and
-`kind-compose-provider` on PATH:
+From the chaos-lab root, after `make build examples`, with `kind-compose` (with `describe`)
+installed (chaos-lab fetches `kind-compose-provider` from the registry on first use):
 
 ```sh
 # From nothing back to nothing: the run gets its own cluster, deleted at the end.

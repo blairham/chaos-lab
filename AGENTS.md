@@ -134,7 +134,7 @@ A run:
 
 ### The provider contract (how a provider plugs in)
 
-A provider is a binary named `<name>-provider` (from the registry, the plugin dir or PATH) serving the
+A provider is a binary named `<name>-provider` (from the registry or the plugin dir, never PATH) serving the
 `Environment` service. With `sdk/go/provider`:
 
 ```go
@@ -179,10 +179,15 @@ chaos-lab is a host of [blairham/plugin-registry](https://github.com/blairham/pl
 `chaos-lab/provider/<name>` and a version range, is an OCI artifact on `ghcr.io/blairham`, signed
 keyless by its repository's `publish-plugin.yml` at the release tag.
 
-- **Where a provider comes from**, in `Manager.FindProvider`: a dev override (`chaos-lab dev link`,
-  announced on every run), then the lock, then `<name>-provider` in the plugin dir, then `PATH`. The
-  first two are the registry's (`command/registry.go`'s lookup); the last two are only for a
-  provider the config does not require, and with a lock present that is a warning.
+- **Where a provider comes from**, in `Manager.FindProvider`, the way Terraform installs providers: a
+  dev override (`chaos-lab dev link`, announced on every run), then the lock for a required provider,
+  then `<name>-provider` in the plugin dir (Terraform's `-plugin-dir`), then the registry again for a
+  provider the config does not require: it is required implicitly at `latest` as
+  `blairham/chaos-lab/provider/<name>`, announced, and pinned in the lock like any other (Terraform's
+  undeclared providers). `update` moves an implicit pin; `requires.providers` holds it to a range.
+  **`PATH` is never searched**, so no provider is installed with Homebrew or `go install`: a local
+  build is `chaos-lab dev link`, or `CHAOS_LAB_DEV_OVERRIDES` naming a dev file, as the providers'
+  e2e harnesses do.
 - **Downloads** live in `$XDG_DATA_HOME/chaos-lab/plugins/registry/` (`~/.local/share` by default,
   macOS included): blobs by digest under `blobs/`, and each provider linked at
   `<namespace>/provider/<name>/<version>/<name>-provider`, which is what runs. It is the `registry/`

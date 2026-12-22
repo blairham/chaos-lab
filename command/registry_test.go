@@ -175,8 +175,8 @@ func TestFrozenRunRefusesAnUnlockedProvider(t *testing.T) {
 }
 
 // TestUnrequiredProviderStillComesFromThePluginDir: a provider the config does
-// not require is found where it always was, with a warning that the project
-// pins others.
+// not require is taken from the plugin dir when it is there (Terraform's
+// -plugin-dir), before the registry is asked.
 func TestUnrequiredProviderStillComesFromThePluginDir(t *testing.T) {
 	newRegistryProject(t)
 	bin := filepath.Join(os.Getenv(PluginDirEnv), "other-provider")
@@ -195,8 +195,80 @@ func TestUnrequiredProviderStillComesFromThePluginDir(t *testing.T) {
 	if !strings.Contains(out, bin) {
 		t.Fatalf("other was not found in the plugin dir:\n%s", out)
 	}
-	if !strings.Contains(errOut, "provider other is not in requires.providers") {
-		t.Fatalf("no warning for an unpinned provider: %s", errOut)
+	if strings.Contains(errOut, "provider other") {
+		t.Fatalf("the registry was asked for a provider the plugin dir has: %s", errOut)
+	}
+}
+
+// unrequiredConfig is the registry project's config with requires.providers
+// dropped: the mode still names fake, which the mirror publishes.
+func unrequiredConfig(t *testing.T) {
+	t.Helper()
+	raw, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := strings.Replace(string(raw), "requires:\n  providers:\n    chaos-lab/provider/fake: \"~> 0.1\"\n", "", 1)
+	if cfg == string(raw) {
+		t.Fatal("the config's requires block was not removed")
+	}
+	if err = os.WriteFile(configFile, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUnrequiredProviderComesFromTheRegistry: a provider the config uses
+// without requiring, and the plugin dir lacks, is required implicitly at the
+// newest version and pinned, as Terraform does for an undeclared provider.
+// Nothing on PATH is looked at, even a provider of that name.
+func TestUnrequiredProviderComesFromTheRegistry(t *testing.T) {
+	p := newRegistryProject(t)
+	unrequiredConfig(t)
+	onPath := t.TempDir()
+	if err := os.WriteFile(
+		filepath.Join(onPath, "fake-provider"),
+		[]byte("#!/bin/sh\n"),
+		0o700,
+	); err != nil { //nolint:gosec // an executable test plugin
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", onPath+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	out, errOut := registryCLI(t, 0, "modes")
+	if !strings.Contains(errOut, "provider fake is not in requires.providers") ||
+		!strings.Contains(errOut, "locked ghcr.io/blairham/chaos-lab/provider/fake 0.1.0") {
+		t.Fatalf("the undeclared provider was not announced and pinned: %s", errOut)
+	}
+	if strings.Contains(out, onPath) || !strings.Contains(out, p.data) {
+		t.Fatalf("the mode's provider is not the downloaded one:\n%s", out)
+	}
+	lock, err := os.ReadFile(filepath.Join(p.dir, lockFile))
+	if err != nil {
+		t.Fatalf("no lock beside the config: %v", err)
+	}
+	if !strings.Contains(string(lock), "version: 0.1.0") || !strings.Contains(string(lock), implicitConstraint) {
+		t.Fatalf("lock:\n%s", lock)
+	}
+
+	// Pinned, a frozen run (CI) uses the lock and finds the same binary.
+	t.Setenv("CI", "true")
+	if out2, _ := registryCLI(t, 0, "modes"); out2 != out {
+		t.Fatalf("frozen run found something else:\n%s\nwant:\n%s", out2, out)
+	}
+}
+
+// TestFrozenRunRefusesAnUnlockedUndeclaredProvider: in CI an undeclared
+// provider the lock lacks is an error naming it, never a download.
+func TestFrozenRunRefusesAnUnlockedUndeclaredProvider(t *testing.T) {
+	p := newRegistryProject(t)
+	unrequiredConfig(t)
+	t.Setenv("CI", "true")
+	out, errOut := registryCLI(t, 1, "modes")
+	if !strings.Contains(out, "not found") || strings.Contains(out, p.data) {
+		t.Fatalf("frozen modes resolved anyway:\n%s\n%s", out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(p.dir, lockFile)); err == nil {
+		t.Fatal("a frozen run wrote the lock")
 	}
 }
 

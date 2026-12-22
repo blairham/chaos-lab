@@ -44,9 +44,12 @@ type Manager struct {
 	dir    string
 	log    *slog.Logger
 	stderr io.Writer // where plugin subprocess stderr is streamed (nil = discard)
-	// lookup, when set, is asked for a provider before the plugin dir and
-	// PATH (see SetProviderLookup).
+	// lookup, when set, is asked for a provider before the plugin dir (see
+	// SetProviderLookup).
 	lookup func(name string) (path string, handled bool, err error)
+	// fallback, when set, is asked for a provider the plugin dir lacks (see
+	// SetProviderFallback).
+	fallback func(name string) (path string, err error)
 	// providerEnv is added to every provider process's environment.
 	providerEnv []string
 	loaded      []*Loaded

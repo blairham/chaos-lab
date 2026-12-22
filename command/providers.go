@@ -43,7 +43,8 @@ func (c *ProvidersCommand) Help() string {
   whether it can provision or attach, and the capabilities its environments
   can add. A provider the config requires (requires.providers) comes from
   the plugin registry, pinned in chaos-lab.lock; any other is
-  <name>-provider in the plugin dir or on PATH. "chaos-lab providers <name>"
+  <name>-provider in the plugin dir, else the newest from the registry,
+  pinned in the lock all the same. "chaos-lab providers <name>"
   is describe too.
 
   The other subcommands manage what the registry pins: list, search, path
