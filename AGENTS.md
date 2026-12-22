@@ -327,6 +327,13 @@ are refused with the alternative: `stateful_replicas` (one component per broker 
 backend) and `publish_not_ready` (docker's DNS and kind-compose's Services already resolve a container before it is
 ready).
 
+**Build secrets** (`build_secrets: id=ENV_VAR,...`, #86) render as the service's `build.secrets` plus a top-level
+`secrets: {id: {environment: ENV_VAR}}`, so a Dockerfile's `RUN --mount=type=secret,id=id` gets the variable from the
+environment of whatever runs the build (chaos-lab's, inherited by the provider and kind-compose). Only the name is in
+the RigSpec, the rendered file and the run record, never a value, and the knob refuses anything that is not a variable
+name. Two components may share an id only with the same variable. Needs kind-compose v0.14.0 or later, which passes
+`build.secrets` to `docker build` (kind-compose#91); an older one ignores them, and the build sees an empty mount.
+
 **PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
 `/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
 port, and parses the text exposition format itself (no Prometheus dependency). A metric the component

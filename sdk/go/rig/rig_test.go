@@ -214,6 +214,56 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
+// A build secret is rendered as a reference and a top-level secret read from
+// the environment: the variable's name is in the file, never a value.
+func TestBuildSecretsReadTheEnvironment(t *testing.T) {
+	_, doc := render(t, spec(map[string]string{
+		"a.build": "a", "a.build_secrets": "gh_token=GH_TOKEN, npm=NPM_TOKEN",
+		"b.build": "b", "b.build_secrets": "gh_token=GH_TOKEN",
+		"c.image": "x",
+	}, "a", "b", "c"))
+	if s := list(t, at(t, svc(t, doc, "a"), "build", "secrets")); len(s) != 2 || s[0] != "gh_token" || s[1] != "npm" {
+		t.Errorf("a's build secrets = %v", s)
+	}
+	if s := list(t, at(t, svc(t, doc, "b"), "build", "secrets")); len(s) != 1 || s[0] != "gh_token" {
+		t.Errorf("b's build secrets = %v", s)
+	}
+	defs := obj(t, doc["secrets"])
+	if at(t, defs, "gh_token", "environment") != "GH_TOKEN" || at(t, defs, "npm", "environment") != "NPM_TOKEN" ||
+		len(defs) != 2 {
+		t.Errorf("secrets = %v; want one entry per id, read from its variable", defs)
+	}
+	_, withNone := render(t, spec(map[string]string{"c.image": "x"}, "c"))
+	if _, ok := withNone["secrets"]; ok {
+		t.Error("a rig with no build secrets declared a top-level secrets section")
+	}
+}
+
+func TestBuildSecretsRefusals(t *testing.T) {
+	for name, c := range map[string]struct {
+		knobs map[string]string
+		want  string
+	}{
+		"no build":       {map[string]string{"a.image": "x", "a.build_secrets": "t=T"}, "without build"},
+		"no variable":    {map[string]string{"a.build": ".", "a.build_secrets": "t"}, "want id=ENV_VAR"},
+		"no id":          {map[string]string{"a.build": ".", "a.build_secrets": "=T"}, "want id=ENV_VAR"},
+		"a value inline": {map[string]string{"a.build": ".", "a.build_secrets": "t=not a name"}, "want id=ENV_VAR"},
+		"two variables": {
+			map[string]string{"a.build": ".", "a.build_secrets": "t=A", "b.build": ".", "b.build_secrets": "t=B"},
+			`secret "t" is already read from`,
+		},
+	} {
+		comps := []string{"a"}
+		if _, ok := c.knobs["b.build"]; ok {
+			comps = append(comps, "b")
+		}
+		_, err := rig.Compose(spec(c.knobs, comps...), rig.Options{BaseDir: "/work"})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", name, err, c.want)
+		}
+	}
+}
+
 // An empty knob is unset, as in the rigs scenarios build up from presets.
 func TestEmptyKnobIsUnset(t *testing.T) {
 	_, doc := render(t, spec(map[string]string{"a.image": "x", "a.replicas": ""}, "a"))

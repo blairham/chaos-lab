@@ -13,6 +13,10 @@
 //	build          a build context instead of an image
 //	dockerfile     the Dockerfile in the build context
 //	build_args     K1=V1,K2=V2
+//	build_secrets  id=ENV_VAR,...: secrets the build mounts (RUN
+//	               --mount=type=secret,id=id), each read from that variable
+//	               in the environment of whatever runs the build; only the
+//	               name is rendered, never the value
 //	entrypoint     a JSON array (exec form), or a shell command line
 //	command        the same, for the command
 //	restart        a compose restart policy; "always" when unset, so a killed
@@ -55,6 +59,7 @@ import (
 	"maps"
 	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,8 +134,15 @@ type readinessHTTP struct {
 }
 
 type composeFile struct {
-	Services map[string]*service `json:"services"`
-	Volumes  map[string]struct{} `json:"volumes,omitempty"`
+	Services map[string]*service  `json:"services"`
+	Volumes  map[string]struct{}  `json:"volumes,omitempty"`
+	Secrets  map[string]secretDef `json:"secrets,omitempty"`
+}
+
+// secretDef is a top-level compose secret read from the environment of
+// whatever runs the build, so its value is never in the file.
+type secretDef struct {
+	Environment string `json:"environment"`
 }
 
 type service struct {
@@ -153,6 +165,7 @@ type build struct {
 	Args       map[string]string `json:"args,omitempty"`
 	Context    string            `json:"context"`
 	Dockerfile string            `json:"dockerfile,omitempty"`
+	Secrets    []string          `json:"secrets,omitempty"`
 }
 
 type dependency struct {
@@ -229,22 +242,23 @@ func (k *knobs) readinessProbe() error {
 // setters apply a knob. They are the whole vocabulary: a knob missing here is
 // refused.
 var setters = map[string]func(*knobs, string) error{
-	"image":       func(k *knobs, v string) error { k.svc.Image = v; return nil },
-	"build":       func(k *knobs, v string) error { k.build().Context = k.hostPath(v); return nil },
-	"dockerfile":  func(k *knobs, v string) error { k.build().Dockerfile = v; return nil },
-	"build_args":  (*knobs).buildArgs,
-	"entrypoint":  func(k *knobs, v string) (err error) { k.svc.Entrypoint, err = argv(v); return err },
-	"command":     func(k *knobs, v string) (err error) { k.svc.Command, err = argv(v); return err },
-	"restart":     func(k *knobs, v string) error { k.svc.Restart = v; return nil },
-	"replicas":    (*knobs).replicas,
-	"depends_on":  (*knobs).dependsOn,
-	"healthcheck": (*knobs).healthcheck,
-	"volumes":     (*knobs).volumes,
-	"cpu_limit":   func(k *knobs, v string) (err error) { k.deploy().Limits, err = parseCPUs(v); return err },
-	"cpu_request": func(k *knobs, v string) (err error) { k.deploy().Reservations, err = parseCPUs(v); return err },
-	"http_port":   (*knobs).httpPort,
-	"extra_ports": (*knobs).extraPorts,
-	"ready_path":  (*knobs).readyPath,
+	"image":         func(k *knobs, v string) error { k.svc.Image = v; return nil },
+	"build":         func(k *knobs, v string) error { k.build().Context = k.hostPath(v); return nil },
+	"dockerfile":    func(k *knobs, v string) error { k.build().Dockerfile = v; return nil },
+	"build_args":    (*knobs).buildArgs,
+	"build_secrets": (*knobs).buildSecrets,
+	"entrypoint":    func(k *knobs, v string) (err error) { k.svc.Entrypoint, err = argv(v); return err },
+	"command":       func(k *knobs, v string) (err error) { k.svc.Command, err = argv(v); return err },
+	"restart":       func(k *knobs, v string) error { k.svc.Restart = v; return nil },
+	"replicas":      (*knobs).replicas,
+	"depends_on":    (*knobs).dependsOn,
+	"healthcheck":   (*knobs).healthcheck,
+	"volumes":       (*knobs).volumes,
+	"cpu_limit":     func(k *knobs, v string) (err error) { k.deploy().Limits, err = parseCPUs(v); return err },
+	"cpu_request":   func(k *knobs, v string) (err error) { k.deploy().Reservations, err = parseCPUs(v); return err },
+	"http_port":     (*knobs).httpPort,
+	"extra_ports":   (*knobs).extraPorts,
+	"ready_path":    (*knobs).readyPath,
 	"readiness_http_path": func(k *knobs, v string) error {
 		if !strings.HasPrefix(v, "/") {
 			return fmt.Errorf("%q: want a path starting with /", v)
@@ -276,7 +290,9 @@ func Compose(spec *chaos.RigSpec, o Options) (*Project, error) {
 		return nil, err
 	}
 
-	file := &composeFile{Services: map[string]*service{}, Volumes: map[string]struct{}{}}
+	file := &composeFile{
+		Services: map[string]*service{}, Volumes: map[string]struct{}{}, Secrets: map[string]secretDef{},
+	}
 	p := &Project{Components: map[string]Component{}}
 	for _, name := range spec.GetComponents() {
 		comp := Component{KafkaBroker: name == "kafka"}
@@ -335,7 +351,7 @@ func splitKnobs(in map[string]string, components map[string]bool) (map[string]ma
 func checkSource(s *service) error {
 	switch {
 	case s.Build != nil && s.Build.Context == "":
-		return errors.New("sets dockerfile or build_args without build")
+		return errors.New("sets dockerfile, build_args or build_secrets without build")
 	case s.Build == nil && s.Image == "":
 		return errors.New("has neither an image nor a build knob")
 	case s.Build != nil && s.Image != "":
@@ -407,6 +423,32 @@ func (k *knobs) buildArgs(v string) error {
 		args[name] = value
 	}
 	k.build().Args = args
+	return nil
+}
+
+// envName is a variable name a shell would accept.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// buildSecrets is id=VAR,...: the build mounts secret id, whose value is the
+// variable VAR in the environment of whatever runs the build. Only the
+// variable's name is rendered, so the value never reaches the RigSpec, the
+// compose file or a run record. Two components may share an id only when
+// they read it from the same variable: compose has one secret per name.
+func (k *knobs) buildSecrets(v string) error {
+	b := k.build()
+	for _, pair := range splitList(v) {
+		id, env, ok := strings.Cut(pair, "=")
+		if !ok || id == "" || !envName.MatchString(env) {
+			return fmt.Errorf("%q: want id=ENV_VAR", pair)
+		}
+		if prev, seen := k.file.Secrets[id]; seen && prev.Environment != env {
+			return fmt.Errorf("secret %q is already read from $%s, not $%s", id, prev.Environment, env)
+		}
+		k.file.Secrets[id] = secretDef{Environment: env}
+		if !slices.Contains(b.Secrets, id) {
+			b.Secrets = append(b.Secrets, id)
+		}
+	}
 	return nil
 }
 
