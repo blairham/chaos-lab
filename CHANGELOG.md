@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.0](https://github.com/blairham/chaos-lab/compare/v0.11.0...v0.12.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **providers:** a provider on PATH is no longer found. Require it in requires.providers, let chaos-lab fetch it, `chaos-lab dev link` a local build, or pass its path to -provider.
+
+### Added
+
+* **providers:** install providers like Terraform: from the registry, never PATH ([#89](https://github.com/blairham/chaos-lab/issues/89)) ([1034f34](https://github.com/blairham/chaos-lab/commit/1034f341f4ec6ddae5e533505ddec5f38c5cdb00))
+* **rig:** a build_secrets knob ([#87](https://github.com/blairham/chaos-lab/issues/87)) ([00985d6](https://github.com/blairham/chaos-lab/commit/00985d628a0c1d5669b15c8a768cd18df305c3f1)), closes [#86](https://github.com/blairham/chaos-lab/issues/86)
+
 ## [0.11.0](https://github.com/blairham/chaos-lab/compare/v0.10.0...v0.11.0) (2026-12-21)
 
 
