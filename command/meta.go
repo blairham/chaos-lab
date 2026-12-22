@@ -39,7 +39,8 @@ const pluginOptionsUsage = `
   -plugin-dir=<path>
     Where *-scenario, *-extension and *-provider binaries are found. Defaults
     to $CHAOS_LAB_PLUGIN_DIR, else ./bin/plugins when it exists, else
-    $XDG_DATA_HOME/chaos-lab/plugins. Providers are also looked up on PATH.
+    $XDG_DATA_HOME/chaos-lab/plugins. A provider not here comes from the
+    plugin registry; PATH is never searched.
 `
 
 // parse parses args into opts with go-flags. Unknown options are errors, and

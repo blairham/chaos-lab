@@ -264,6 +264,9 @@ func TestRunModeErrorsExitOne(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv(ConfigEnv, "")
+	// A provider the plugin dir lacks falls through to the registry; a frozen
+	// lock makes that an error instead of a download.
+	t.Setenv("CI", "true")
 	t.Chdir(t.TempDir())
 	good := writeFile(t, filepath.Join(t.TempDir(), "c.yaml"), exampleConfig)
 	bad := writeFile(t, filepath.Join(t.TempDir(), "bad.yaml"), "modes: {local: {}}")

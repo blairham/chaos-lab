@@ -23,10 +23,13 @@ import (
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
-// Providers come from the plugin registry (github.com/blairham/plugin-registry)
-// when the config requires them: resolved, signature-verified and pinned in
-// chaos-lab.lock on first use, then run from chaos-lab's plugin directory. A provider the config
-// does not require is found as before, in the plugin dir or on PATH.
+// Providers come from the plugin registry (github.com/blairham/plugin-registry),
+// the way Terraform installs providers: resolved, signature-verified and
+// pinned in chaos-lab.lock on first use, then run from chaos-lab's plugin
+// directory. A provider the config requires is resolved within its range. One
+// it does not require, and the plugin dir lacks, is required implicitly at
+// the newest version (blairham/chaos-lab/provider/<name>), as Terraform does
+// for a provider a configuration uses without declaring. PATH is never read.
 const (
 	// registryNamespace completes a short address: chaos-lab/provider/k3s.
 	registryNamespace = "blairham"
@@ -72,25 +75,43 @@ func (m Meta) registryHost(cfg *Config, cfgPath string) (*host.Host, error) {
 
 // providerLookup resolves a provider name through the registry host: a dev
 // override or a required provider is the registry's (handled); anything else
-// is left to the plugin dir and PATH, with a warning when the project has a
-// lock that does not name it.
+// is left to the plugin dir, then to providerFallback.
 func (m Meta) providerLookup(h *host.Host) func(name string) (string, bool, error) {
 	return func(name string) (string, bool, error) {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		path, err := h.Plugin(ctx, providerAddress(name))
 		if errors.Is(err, host.ErrNotRequired) {
-			if len(h.Requires) > 0 {
-				//nolint:errcheck // a warning with nowhere better to go
-				fmt.Fprintf(m.Err, "chaos-lab: provider %s is not in requires.providers; "+
-					"looking in the plugin dir and on PATH\n", name)
-			}
 			return "", false, nil
 		}
 		if err != nil {
 			return "", true, err
 		}
 		return path, true, nil
+	}
+}
+
+// implicitConstraint is what an undeclared provider is required at.
+const implicitConstraint = "latest"
+
+// providerFallback resolves a provider the config does not require and the
+// plugin dir lacks: it is required implicitly at the newest version, pinned in
+// the lock like any other, and announced, since `update` moves it and only
+// requires.providers holds it to a range. In CI (a frozen lock) one the lock
+// lacks is an error, never a download.
+func (m Meta) providerFallback(h *host.Host) func(name string) (string, error) {
+	return func(name string) (string, error) {
+		addr := providerAddress(name)
+		reqs := make(map[string]string, len(h.Requires)+1)
+		maps.Copy(reqs, h.Requires)
+		reqs[addr] = implicitConstraint
+		h.Requires = reqs
+		//nolint:errcheck // a notice with nowhere better to go
+		fmt.Fprintf(m.Err, "chaos-lab: provider %s is not in requires.providers; "+
+			"using the newest %s from the registry (require it to hold it to a range)\n", name, addr)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return h.Plugin(ctx, addr)
 	}
 }
 
@@ -122,6 +143,7 @@ func (m Meta) providerManager(dir string, cfg *Config, cfgPath string) (*hhost.M
 	}
 	mgr := m.manager(dir)
 	mgr.SetProviderLookup(m.providerLookup(h))
+	mgr.SetProviderFallback(m.providerFallback(h))
 	mgr.SetProviderEnv(h.PluginEnv())
 	return mgr, h, nil
 }

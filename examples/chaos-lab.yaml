@@ -6,8 +6,8 @@
 # mode's name or its options; the provider does everything behind it.
 #
 # requires.providers pins each provider from the plugin registry, in
-# chaos-lab.lock beside this file; a provider not listed is found in the
-# plugin dir or on PATH.
+# chaos-lab.lock beside this file; a provider not listed comes from the
+# plugin dir, else the newest from the registry, pinned all the same.
 requires:
   providers:
     chaos-lab/provider/kind-compose: "~> 0.7"

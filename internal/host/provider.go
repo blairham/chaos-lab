@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 
@@ -139,10 +138,17 @@ func (l *LoadedProvider) Close() {
 
 // SetProviderLookup makes FindProvider ask lookup first. A lookup that
 // handles a name (the plugin registry, for a provider the project requires)
-// decides it, error and all; one that does not leaves it to the plugin dir and
-// PATH.
+// decides it, error and all; one that does not leaves it to the plugin dir,
+// then to the fallback.
 func (m *Manager) SetProviderLookup(lookup func(name string) (path string, handled bool, err error)) {
 	m.lookup = lookup
+}
+
+// SetProviderFallback makes FindProvider ask fallback for a provider neither
+// the lookup nor the plugin dir has: the plugin registry, which resolves it
+// the way Terraform resolves a provider a configuration does not declare.
+func (m *Manager) SetProviderFallback(fallback func(name string) (path string, err error)) {
+	m.fallback = fallback
 }
 
 // SetProviderEnv adds env to every provider process's environment.
@@ -150,7 +156,9 @@ func (m *Manager) SetProviderEnv(env []string) { m.providerEnv = env }
 
 // FindProvider resolves a provider name to its binary: from the lookup when
 // one is set and handles the name, else "<name>-provider" in the plugin dir,
-// then on PATH. A name containing a path separator is used as a path.
+// else from the fallback when one is set. PATH is never searched: a provider
+// is downloaded, or linked with `chaos-lab dev link`, never installed beside
+// chaos-lab. A name containing a path separator is used as a path.
 func (m *Manager) FindProvider(name string) (string, error) {
 	if filepath.Base(name) != name {
 		return name, nil
@@ -168,10 +176,14 @@ func (m *Manager) FindProvider(name string) (string, error) {
 	if p := filepath.Join(m.dir, bin); isExecutable(p) {
 		return p, nil
 	}
-	if p, err := exec.LookPath(bin); err == nil {
+	if m.fallback != nil {
+		p, err := m.fallback(name)
+		if err != nil {
+			return "", fmt.Errorf("provider %q not found: no %s in %s, and from the registry: %w", name, bin, m.dir, err)
+		}
 		return p, nil
 	}
-	return "", fmt.Errorf("provider %q not found: no %s in %s or on PATH", name, bin, m.dir)
+	return "", fmt.Errorf("provider %q not found: no %s in %s", name, bin, m.dir)
 }
 
 // LoadProvider starts the named provider and dispenses its Environment client.

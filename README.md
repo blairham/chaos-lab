@@ -111,8 +111,12 @@ chaos-lab providers describe k3s   # start it and print what it can do
 chaos-lab dev link chaos-lab/provider/k3s ../k3s-provider   # run a local build instead
 ```
 
-A provider the config does not require is found as before: `<name>-provider` in the plugin dir or
-on `PATH`. The registry itself is [blairham/plugin-registry](https://github.com/blairham/plugin-registry).
+This is how Terraform installs providers, down to the undeclared ones: a provider a mode or
+`-provider` names without `requires.providers` listing it is taken from the plugin dir if it is
+there, and otherwise fetched at its newest version as `blairham/chaos-lab/provider/<name>` and pinned
+in the lock all the same (`requires.providers` holds it to a range; `update` moves it). Nothing is
+looked up on `PATH`, so no provider is installed with Homebrew; to run a local build, `chaos-lab dev
+link` it. The registry itself is [blairham/plugin-registry](https://github.com/blairham/plugin-registry).
 
 ### When chaos-lab is killed
 

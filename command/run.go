@@ -74,8 +74,9 @@ Options:
     Overrides one of the mode's provider options for this run. Repeatable.
 
   -p, -provider=<name>
-    The environment provider: <name>-provider in the plugin dir or on PATH,
-    or a path to the binary. It provisions the environment unless -attach.
+    The environment provider: from the plugin registry (requires.providers,
+    else the newest), <name>-provider in the plugin dir, or a path to the
+    binary. It provisions the environment unless -attach.
 
   -provider-opt=<key>=<value>
     An option passed to the provider, unread by chaos-lab. Repeatable.
