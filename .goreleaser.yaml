@@ -105,13 +105,21 @@ homebrew_bottles:
     homepage: https://github.com/blairham/chaos-lab
     description: Run chaos scenarios against environments that providers stand up
     license: Apache-2.0
+    # chaoslab, chaos-lab without the hyphen: the wrapper in scripts/, in the
+    # bottle and in a source build alike. A bottle carries no symlinks.
+    extra_install: |
+      bin.install "scripts/chaoslab"
     # Bottles live on ghcr.io, so Homebrew reads their manifests.
     bottles:
       github_packages: blairham/chaos-lab
+      files:
+        - src: scripts/chaoslab
+          dst: bin/chaoslab
     # A prerelease does not move the formula.
     skip_upload: auto
     test: |
       system "#{bin}/chaos-lab", "version"
+      system "#{bin}/chaoslab", "version"
 
 # The tarball the formula's `url` points at, for building from source.
 source:
