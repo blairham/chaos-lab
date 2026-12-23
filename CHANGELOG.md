@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/blairham/chaos-lab/compare/v0.12.0...v0.13.0) (2026-12-23)
+
+
+### Added
+
+* install chaoslab alongside chaos-lab ([#90](https://github.com/blairham/chaos-lab/issues/90)) ([aa0f89d](https://github.com/blairham/chaos-lab/commit/aa0f89defef33b4108e8580244dde6301b98f9b1))
+
 ## [0.12.0](https://github.com/blairham/chaos-lab/compare/v0.11.0...v0.12.0) (2026-12-22)
 
 
