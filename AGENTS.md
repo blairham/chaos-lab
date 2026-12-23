@@ -24,7 +24,7 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 | `make test` | `go test -race ./...` (CI runs it; locally, test the package you changed) |
 | `make integration` | the kube Target's exec, WipePaths, conformance suite and Kafka and Redis primitives on a kind cluster it creates (with a small Prometheus) and deletes; `IT_CHAOS_MESH=1` installs Chaos Mesh first; `IT_VCLUSTER=1` runs it inside a vcluster on that cluster (`integration.yml` runs all three) |
 | `make proto` | regenerate `pkg/chaos/*.pb.go` after editing `chaos.proto` |
-| `make install` | `go install` both binaries |
+| `make install` | `go install` both binaries, plus `chaoslab`, a link to `chaos-lab` |
 
 ```sh
 chaos-lab list

@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Blair Hamilton
+# SPDX-License-Identifier: Apache-2.0
+#
+# chaoslab is chaos-lab without the hyphen. The Homebrew formula installs this
+# beside chaos-lab: a bottle carries regular files but not symlinks, and a
+# second copy of the binary would double its size. It runs the chaos-lab next
+# to it, so it follows whichever bin/ it was reached through.
+exec "$(dirname "$0")/chaos-lab" "$@"

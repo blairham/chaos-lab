@@ -49,7 +49,8 @@ test-csharp: test-dotnet
 install:
 	GOBIN=$(INSTALL_DIR) go install $(LDFLAGS) ./cmd/chaos-lab
 	GOBIN=$(INSTALL_DIR) go install ./cmd/chaos-lab-exec-scenario
-	@echo "installed $(INSTALL_DIR)/$(BINARY_NAME) and $(INSTALL_DIR)/chaos-lab-exec-scenario"
+	ln -sf $(BINARY_NAME) $(INSTALL_DIR)/chaoslab
+	@echo "installed $(INSTALL_DIR)/$(BINARY_NAME) (and chaoslab, a link to it) and $(INSTALL_DIR)/chaos-lab-exec-scenario"
 
 test:
 	go test -race ./...

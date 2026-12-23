@@ -224,6 +224,8 @@ brew install blairham/tap/chaos-lab   # chaos-lab and chaos-lab-exec-scenario; a
 make install                          # or from a checkout, into $(go env GOPATH)/bin
 ```
 
+Either way `chaoslab` is installed too, and runs `chaos-lab`.
+
 Releases are signed; [SECURITY.md](SECURITY.md) shows how to verify one.
 
 See [AGENTS.md](AGENTS.md) for the design, [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull
