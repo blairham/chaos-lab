@@ -25,7 +25,7 @@ concurrency:
 jobs:
   ci:
     name: CI
-    uses: blairham/.github/.github/workflows/go-ci.yml@c967c74c992b06535864324f11ac4ac1e4fc09c1 # v0.0.5
+    uses: blairham/.github/.github/workflows/go-ci.yml@2153272b0201b125bdc7e86f60741df1be8a6f6d # v0.0.8
     with:
       os: '["ubuntu-latest", "macos-latest"]'
       # The chaos-lab binary with its release ldflags, then everything else.
