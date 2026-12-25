@@ -10,12 +10,31 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["github>blairham/.github//renovate/default.json5"],
   packageRules: [
+    // aws-sdk-go-v2 releases its modules together; one PR, not six.
+    {
+      matchManagers: ["gomod"],
+      matchPackageNames: ["/^github\\.com/aws/aws-sdk-go-v2.*$/"],
+      groupName: "aws-sdk",
+    },
     // client-go, api and apimachinery move in lockstep with each other and
     // with controller-runtime; split, they fail to build.
     {
       matchManagers: ["gomod"],
       matchPackageNames: ["/^k8s\\.io/.*$/", "/^sigs\\.k8s\\.io/.*$/"],
       groupName: "kubernetes",
+    },
+    // kgo, kadm and kmsg are versioned separately but released together.
+    {
+      matchManagers: ["gomod"],
+      matchPackageNames: ["/^github\\.com/twmb/franz-go.*$/"],
+      groupName: "franz-go",
+    },
+    // The Charm stack (bubbletea, bubbles, lipgloss) and tuikit, which builds
+    // on it, move as one line.
+    {
+      matchManagers: ["gomod"],
+      matchPackageNames: ["/^charm\\.land/.*$/", "/^github\\.com/charmbracelet/.*$/", "github.com/blairham/tuikit"],
+      groupName: "charm",
     },
     // Generated gRPC code is tied to both modules.
     {
