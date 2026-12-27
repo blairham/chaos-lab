@@ -63,7 +63,9 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
   project. The only place knobs get their meaning: every provider that runs compose renders through
   it, so backends cannot drift. Unknown knobs and malformed values are errors.
 - `internal/host/` — plugin discovery, the per-run Target socket, extension routing, the provider
-  client, and the runner.
+  client, and the runner. Every plugin is launched through plugin-registry's shared host
+  (`github.com/blairham/plugin-registry/launch`, wired in `launch.go`) as one of the three protocol
+  families `pkg/chaos` declares (`ScenarioFamily`, `ExtensionFamily`, `ProviderFamily`).
 - `internal/targettest/` — the conformance suite every Target must pass: each primitive as behavior
   observed through the Target itself (ListPods' UIDs, restart counts and readiness, Exec's reply).
   **A Target advertises a capability only if the suite passes for it on that backend**; a new Target
@@ -189,10 +191,13 @@ keyless by its repository's `publish-plugin.yml` at the release tag.
   **`PATH` is never searched**, so no provider is installed with Homebrew or `go install`: a local
   build is `chaos-lab dev link`, or `CHAOS_LAB_DEV_OVERRIDES` naming a dev file, as the providers'
   e2e harnesses do.
-- **Downloads** live in `$XDG_DATA_HOME/chaos-lab/plugins/registry/` (`~/.local/share` by default,
-  macOS included): blobs by digest under `blobs/`, and each provider linked at
-  `<namespace>/provider/<name>/<version>/<name>-provider`, which is what runs. It is the `registry/`
-  subtree of chaos-lab's default plugin dir, which the scenario and extension scan never reads.
+- **Downloads** live in the store every plugin-registry host shares,
+  `$XDG_DATA_HOME/plugin-registry/plugins/` (`~/.local/share` by default, macOS included): blobs by
+  digest under `blobs/`, and each provider linked at
+  `<namespace>/chaos-lab-provider/<name>/<version>/<name>-provider`, which is what runs. Blobs an
+  older chaos-lab downloaded to `$XDG_DATA_HOME/chaos-lab/plugins/registry/` are read from there and
+  copied in, so nothing is fetched again. `chaos-lab dev link` writes the dev file every host shares
+  (`$XDG_CONFIG_HOME/plugin-registry/dev.yaml`); `-host-only` writes chaos-lab's own.
 - **The lock**, `chaos-lab.lock`, sits beside the config that requires the providers (the working
   directory when there is none). A run that needs a provider the lock lacks resolves it, verifies it
   and writes the lock, unless `CI` is set: then it is an error naming the provider.
@@ -201,8 +206,9 @@ keyless by its repository's `publish-plugin.yml` at the release tag.
 - The registry's commands come from its `hostcmd` package, under the `providers` group: `init`,
   `update`, `providers list/search/path/mirror`, `cache prune`, `dev link/unlink/list/trust`. `cache`
   and `dev` get a synopsis from chaos-lab's `groupCommand`.
-- The handshake protocol a provider must speak is `chaos.ProviderHandshake.ProtocolVersion`; the
-  registry accepts it and the one before, and refuses anything else at resolve time.
+- A provider must speak a protocol version of `chaos.ProviderFamily`, which the registry host
+  registers; the registry refuses any other at resolve time, and the shared host at launch, with an
+  error naming both sides.
 - The run record's `plugins` is every pin in the lock when the run started (address, version,
   digest).
 
@@ -271,7 +277,8 @@ status (proto3 default PASS with `status_set` false and an empty summary) is a F
 no verdict is a FAIL; a plugin that crashes mid-run is a recorded FAIL.
 
 **A provider that dies mid-run is an ERROR, not a FAIL.** The host runs the provider's process itself
-(`internal/host/provider_process.go`), so its exit cancels the run at once, with the exit status in the
+(plugin-registry's shared host, `launch`, reports its exit; `internal/host/provider_watch.go`
+acts on it), so its exit cancels the run at once, with the exit status in the
 message; the run is recorded as `ERROR` and exits 1. Any verdict but a PASS that raced the death is
 replaced: an environment on its way out fails scenarios and looks as if it lacked capabilities. A dead
 provider is not asked to tear down. Instead `run` starts **a new process of it**, once, and asks that one

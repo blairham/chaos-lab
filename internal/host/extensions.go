@@ -19,12 +19,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
-	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/blairham/plugin-registry/launch"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -39,7 +38,7 @@ const extensionSuffix = "-extension"
 type LoadedExtension struct {
 	Client  chaos.ExtensionClient
 	Info    *chaos.ExtensionInfo
-	client  *goplugin.Client
+	client  *launch.Plugin
 	BinName string
 }
 
@@ -66,29 +65,21 @@ func (m *Manager) discoverExtensions(entries []os.DirEntry) {
 }
 
 func (m *Manager) loadExtension(binName, path string) (*LoadedExtension, error) {
-	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  chaos.ExtensionHandshake,
-		Plugins:          chaos.ExtensionPluginMap,
-		Cmd:              exec.Command(path), //nolint:noctx // go-plugin owns the plugin process's lifetime
-		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-		Logger:           hclogAdapter(),
-		Stderr:           m.stderr,
-	})
-	rpcClient, err := client.Client()
+	client, err := m.start(
+		chaos.ExtensionFamily,
+		&chaos.ExtensionPlugin{},
+		chaos.ExtensionDispenseKey,
+		path,
+		nil,
+		0,
+		false,
+	)
 	if err != nil {
-		client.Kill()
 		return nil, fmt.Errorf("connect: %w", err)
 	}
-	m.track(client)
-	raw, err := rpcClient.Dispense(chaos.ExtensionDispenseKey)
+	ec, err := as[chaos.ExtensionClient](client, "Extension")
 	if err != nil {
-		client.Kill()
-		return nil, fmt.Errorf("dispense: %w", err)
-	}
-	ec, ok := raw.(chaos.ExtensionClient)
-	if !ok {
-		client.Kill()
-		return nil, fmt.Errorf("plugin does not implement Extension")
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

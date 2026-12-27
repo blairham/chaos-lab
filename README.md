@@ -98,9 +98,9 @@ requires:
 On first use chaos-lab resolves each to the newest version the range allows, verifies its signature,
 downloads it and pins it in `chaos-lab.lock` beside the config. Commit the lock. Then every run uses
 exactly the pinned build, and in CI (`CI` set) a provider the lock lacks is an error, not a download.
-Downloads live in `~/.local/share/chaos-lab/plugins/registry/` (`$XDG_DATA_HOME` moves it), each at
-a path that names it, such as `blairham/provider/k3s/0.1.0/k3s-provider`; `chaos-lab providers path
-<address>` prints one.
+Downloads live in `~/.local/share/plugin-registry/plugins/` (`$XDG_DATA_HOME` moves it), the store
+every plugin-registry tool shares, each at a path that names it, such as
+`blairham/chaos-lab-provider/k3s/0.1.0/k3s-provider`; `chaos-lab providers path <address>` prints one.
 
 ```sh
 chaos-lab init                     # pin and fetch everything now (-locked: change nothing)

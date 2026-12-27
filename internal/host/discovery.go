@@ -15,14 +15,13 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/blairham/plugin-registry/launch"
 	hclog "github.com/hashicorp/go-hclog"
-	goplugin "github.com/hashicorp/go-plugin"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
@@ -34,7 +33,7 @@ const pluginSuffix = "-scenario"
 // Loaded is a running plugin subprocess and its Scenario client.
 type Loaded struct {
 	Client  chaos.ScenarioClient
-	client  *goplugin.Client
+	client  *launch.Plugin
 	BinName string
 	Path    string
 }
@@ -55,9 +54,11 @@ type Manager struct {
 	loaded      []*Loaded
 	extensions  []*LoadedExtension
 
-	mu      sync.Mutex
-	started []*goplugin.Client // every plugin process that handshook: scenarios, extensions, providers
-	closed  bool
+	// plugins launches scenarios and extensions, providers the providers
+	// (launch.go); each is made on first use.
+	plugins, providers *launch.Manager
+	mu                 sync.Mutex
+	closed             bool
 }
 
 // NewManager returns a Manager that scans dir for "*-scenario" binaries. stderr, if
@@ -105,32 +106,16 @@ func (m *Manager) Discover() ([]*Loaded, error) {
 }
 
 func (m *Manager) load(binName, path string) (*Loaded, error) {
-	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  chaos.Handshake,
-		Plugins:          chaos.PluginMap,
-		Cmd:              exec.Command(path), //nolint:noctx // go-plugin owns the plugin process's lifetime
-		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-		Logger:           hclogAdapter(),
-		Stderr:           m.stderr, // raw subprocess stderr (the bridge child's cold-start output)
-		StartTimeout:     startTimeoutFor(path),
-	})
-	rpcClient, err := client.Client()
+	p, err := m.start(chaos.ScenarioFamily, &chaos.ScenarioPlugin{}, chaos.DispenseKey, path, nil,
+		startTimeoutFor(path), false)
 	if err != nil {
-		client.Kill()
 		return nil, fmt.Errorf("connect: %w", err)
 	}
-	m.track(client)
-	raw, err := rpcClient.Dispense(chaos.DispenseKey)
+	sc, err := as[chaos.ScenarioClient](p, "Scenario")
 	if err != nil {
-		client.Kill()
-		return nil, fmt.Errorf("dispense: %w", err)
+		return nil, err
 	}
-	sc, ok := raw.(chaos.ScenarioClient)
-	if !ok {
-		client.Kill()
-		return nil, fmt.Errorf("plugin does not implement Scenario")
-	}
-	return &Loaded{BinName: binName, Path: path, Client: sc, client: client}, nil
+	return &Loaded{BinName: binName, Path: path, Client: sc, client: p}, nil
 }
 
 // startTimeoutFor is how long the host waits for the plugin at path to
@@ -149,36 +134,3 @@ func startTimeoutFor(path string) time.Duration {
 
 // Loaded returns all currently-loaded plugins (native + config specs).
 func (m *Manager) Loaded() []*Loaded { return m.loaded }
-
-// track records a plugin process that handshook, so Close stops it. One that
-// finishes starting after Close is stopped at once.
-func (m *Manager) track(c *goplugin.Client) {
-	m.mu.Lock()
-	closed := m.closed
-	if !closed {
-		m.started = append(m.started, c)
-	}
-	m.mu.Unlock()
-	if closed {
-		c.Kill()
-	}
-}
-
-// Close stops every plugin process the manager started (scenarios, extensions
-// and providers), all at once, and returns when they are gone. Always call it
-// on shutdown: go-plugin does not reap subprocesses automatically. It is safe
-// to call more than once and from another goroutine, such as a signal handler,
-// while plugins are still loading; one still handshaking is not stopped here,
-// and exits by itself once this process is gone (sdk/go/hostwatch).
-func (m *Manager) Close() {
-	m.mu.Lock()
-	m.closed = true
-	started := m.started
-	m.started = nil
-	m.mu.Unlock()
-	var wg sync.WaitGroup
-	for _, c := range started {
-		wg.Go(c.Kill)
-	}
-	wg.Wait()
-}

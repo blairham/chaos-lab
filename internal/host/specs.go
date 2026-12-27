@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"time"
 
-	goplugin "github.com/hashicorp/go-plugin"
-
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
@@ -77,34 +75,17 @@ func (m *Manager) loadSpec(bridge string, s Spec) (*Loaded, error) {
 		return nil, fmt.Errorf("flush plugin manifest %s: %w", tmp.Name(), cerr)
 	}
 
-	//nolint:gosec,noctx // bridgePath resolves it, not user input; go-plugin owns the process
-	cmd := exec.Command(bridge)
-	cmd.Env = append(os.Environ(), "CHAOSLAB_PLUGIN_MANIFEST="+tmp.Name())
-
-	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  chaos.Handshake,
-		Plugins:          chaos.PluginMap,
-		Cmd:              cmd,
-		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-		Logger:           hclogAdapter(),
-		Stderr:           m.stderr, // raw subprocess stderr: the bridge child's (dotnet) cold-start output
-		StartTimeout:     bridgeStartTimeout,
-	})
-	rpcClient, err := client.Client()
+	// The plugin's stderr (the manager's) carries the bridge child's (dotnet)
+	// cold-start output.
+	env := []string{"CHAOSLAB_PLUGIN_MANIFEST=" + tmp.Name()}
+	client, err := m.start(chaos.ScenarioFamily, &chaos.ScenarioPlugin{}, chaos.DispenseKey, bridge, env,
+		bridgeStartTimeout, false)
 	if err != nil {
-		client.Kill()
 		return nil, fmt.Errorf("connect: %w", err)
 	}
-	m.track(client)
-	raw, err := rpcClient.Dispense(chaos.DispenseKey)
+	sc, err := as[chaos.ScenarioClient](client, fmt.Sprintf("Scenario (%q)", s.Name))
 	if err != nil {
-		client.Kill()
-		return nil, fmt.Errorf("dispense: %w", err)
-	}
-	sc, ok := raw.(chaos.ScenarioClient)
-	if !ok {
-		client.Kill()
-		return nil, fmt.Errorf("plugin %q does not implement Scenario", s.Name)
+		return nil, err
 	}
 	return &Loaded{BinName: s.Name, Path: bridge, Client: sc, client: client}, nil
 }

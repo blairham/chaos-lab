@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	goplugin "github.com/hashicorp/go-plugin"
+	"github.com/blairham/plugin-registry/launch"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
@@ -119,15 +119,14 @@ func drainProvision(stream provisionStream, sink Sink) (*chaos.EnvironmentDescri
 // LoadedProvider is a running provider subprocess.
 type LoadedProvider struct {
 	Provider
-	client  *goplugin.Client
-	proc    *providerProcess
+	client  *launch.Plugin
 	BinName string
 	Path    string
 }
 
-func (l *LoadedProvider) exited() <-chan struct{} { return l.proc.done }
+func (l *LoadedProvider) exited() <-chan struct{} { return l.client.Exited() }
 
-func (l *LoadedProvider) exitStatus() string { return l.proc.status }
+func (l *LoadedProvider) exitStatus() string { return l.client.ExitStatus() }
 
 // Close kills the provider subprocess.
 func (l *LoadedProvider) Close() {
@@ -193,39 +192,17 @@ func (m *Manager) LoadProvider(name string) (*LoadedProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	// With a runner, go-plugin makes the directory for the provider's socket.
-	sockBase, err := targetSocketBase()
+	client, err := m.start(chaos.ProviderFamily, &chaos.EnvironmentPlugin{}, chaos.ProviderDispenseKey, path,
+		m.providerEnv, 0, true)
 	if err != nil {
-		return nil, err
-	}
-	var proc *providerProcess
-	client := goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig:  chaos.ProviderHandshake,
-		Plugins:          chaos.ProviderPluginMap,
-		RunnerFunc:       providerRunner(path, m.providerEnv, func(p *providerProcess) { proc = p }),
-		UnixSocketConfig: &goplugin.UnixSocketConfig{TempDir: sockBase},
-		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
-		Logger:           hclogAdapter(),
-		Stderr:           m.stderr,
-	})
-	rpcClient, err := client.Client()
-	if err != nil {
-		client.Kill()
 		return nil, fmt.Errorf("provider %s: connect: %w", name, err)
 	}
-	m.track(client)
-	raw, err := rpcClient.Dispense(chaos.ProviderDispenseKey)
+	ec, err := as[chaos.EnvironmentClient](client, "Environment")
 	if err != nil {
-		client.Kill()
-		return nil, fmt.Errorf("provider %s: dispense: %w", name, err)
-	}
-	ec, ok := raw.(chaos.EnvironmentClient)
-	if !ok {
-		client.Kill()
-		return nil, fmt.Errorf("provider %s does not implement Environment", name)
+		return nil, fmt.Errorf("provider %s: %w", name, err)
 	}
 	return &LoadedProvider{
-		Provider: NewGRPCProvider(ec), BinName: filepath.Base(path), Path: path, client: client, proc: proc,
+		Provider: NewGRPCProvider(ec), BinName: filepath.Base(path), Path: path, client: client,
 	}, nil
 }
 
