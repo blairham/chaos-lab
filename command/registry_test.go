@@ -126,14 +126,14 @@ func TestRequiredProviderComesFromTheRegistry(t *testing.T) {
 	if !strings.Contains(out, p.data) {
 		t.Fatalf("the mode's provider is not the downloaded one:\n%s", out)
 	}
-	// It runs from a path that names it, in chaos-lab's own plugin directory.
+	// It runs from a path that names it, in the plugin store every
+	// plugin-registry host shares.
 	named := filepath.Join(
 		p.data,
-		"chaos-lab",
+		"plugin-registry",
 		"plugins",
-		"registry",
 		"blairham",
-		"provider",
+		"chaos-lab-provider",
 		"fake",
 		"0.1.0",
 		"fake-provider",

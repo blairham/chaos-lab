@@ -191,10 +191,13 @@ keyless by its repository's `publish-plugin.yml` at the release tag.
   **`PATH` is never searched**, so no provider is installed with Homebrew or `go install`: a local
   build is `chaos-lab dev link`, or `CHAOS_LAB_DEV_OVERRIDES` naming a dev file, as the providers'
   e2e harnesses do.
-- **Downloads** live in `$XDG_DATA_HOME/chaos-lab/plugins/registry/` (`~/.local/share` by default,
-  macOS included): blobs by digest under `blobs/`, and each provider linked at
-  `<namespace>/provider/<name>/<version>/<name>-provider`, which is what runs. It is the `registry/`
-  subtree of chaos-lab's default plugin dir, which the scenario and extension scan never reads.
+- **Downloads** live in the store every plugin-registry host shares,
+  `$XDG_DATA_HOME/plugin-registry/plugins/` (`~/.local/share` by default, macOS included): blobs by
+  digest under `blobs/`, and each provider linked at
+  `<namespace>/chaos-lab-provider/<name>/<version>/<name>-provider`, which is what runs. Blobs an
+  older chaos-lab downloaded to `$XDG_DATA_HOME/chaos-lab/plugins/registry/` are read from there and
+  copied in, so nothing is fetched again. `chaos-lab dev link` writes the dev file every host shares
+  (`$XDG_CONFIG_HOME/plugin-registry/dev.yaml`); `-host-only` writes chaos-lab's own.
 - **The lock**, `chaos-lab.lock`, sits beside the config that requires the providers (the working
   directory when there is none). A run that needs a provider the lock lacks resolves it, verifies it
   and writes the lock, unless `CI` is set: then it is an error naming the provider.
