@@ -104,7 +104,8 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
   pull request tags and calls `release.yml`, which runs `go-release.yml`: `chaos-lab` and
   `chaos-lab-exec-scenario` archives, a signed `checksums.txt`, provenance, and the bottled Homebrew formula
-  in `blairham/homebrew-tap` (`homebrew_bottles:`, from the `blairham/goreleaser` fork). No image.
+  in `blairham/homebrew-tap` (`homebrew_bottles:`, from the `blairham/goreleaser` fork, written with a token `go-release.yml` mints from the
+  release app). No image.
   After it, release-please.yml calls `nuget.yml`, which packs `ChaosLab.Sdk` at the tag's version and
   pushes it to GitHub Packages (`nuget.pkg.github.com/blairham`); `dotnet.yml` packs it on every
   run so a broken package shows before a release. `nuget.yml` is repo-specific, not baseline: the

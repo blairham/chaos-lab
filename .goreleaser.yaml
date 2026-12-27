@@ -91,8 +91,9 @@ snapshot:
 # A formula, not a cask: it builds from the source archive below
 # (`brew install -s`) and pours bottles made from the release's darwin and
 # linux binaries. homebrew_bottles comes from blairham/goreleaser
-# (goreleaser/goreleaser#7342), which release.yml selects with goreleaser-ref;
-# official GoReleaser rejects this key.
+# (goreleaser/goreleaser#7342), whose release go-release.yml runs by default;
+# official GoReleaser rejects this key. HOMEBREW_TAP_TOKEN is the short-lived
+# token go-release.yml mints from the release app, not a repository secret.
 homebrew_bottles:
   - name: chaos-lab
     ids:
