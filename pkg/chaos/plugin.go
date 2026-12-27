@@ -19,6 +19,7 @@ package chaos
 import (
 	"context"
 
+	"github.com/blairham/plugin-registry/family"
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 )
@@ -51,6 +52,15 @@ func (p *ScenarioPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) erro
 // GRPCClient returns the generated ScenarioClient; host code uses it directly.
 func (p *ScenarioPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, c *grpc.ClientConn) (any, error) {
 	return NewScenarioClient(c), nil
+}
+
+// ScenarioFamily is the scenario protocol family, as the host registers it
+// with the plugin registry's shared host: Handshake's cookie and version.
+var ScenarioFamily = family.Family{
+	Name:      "chaos-lab-scenario",
+	Type:      "chaos-lab/scenario",
+	Protocols: []int{int(Handshake.ProtocolVersion)},
+	Cookie:    family.Cookie{Key: Handshake.MagicCookieKey, Value: Handshake.MagicCookieValue},
 }
 
 // PluginMap is the set of plugins the host can dispense.
@@ -91,6 +101,15 @@ func (p *ExtensionPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, 
 	return NewExtensionClient(c), nil
 }
 
+// ExtensionFamily is the extension protocol family: ExtensionHandshake's
+// cookie and version.
+var ExtensionFamily = family.Family{
+	Name:      "chaos-lab-extension",
+	Type:      "chaos-lab/extension",
+	Protocols: []int{int(ExtensionHandshake.ProtocolVersion)},
+	Cookie:    family.Cookie{Key: ExtensionHandshake.MagicCookieKey, Value: ExtensionHandshake.MagicCookieValue},
+}
+
 // ExtensionPluginMap is the plugin set an extension binary serves.
 var ExtensionPluginMap = map[string]goplugin.Plugin{
 	ExtensionDispenseKey: &ExtensionPlugin{},
@@ -124,6 +143,17 @@ func (p *EnvironmentPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) e
 // GRPCClient returns the generated EnvironmentClient.
 func (p *EnvironmentPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, c *grpc.ClientConn) (any, error) {
 	return NewEnvironmentClient(c), nil
+}
+
+// ProviderFamily is the environment provider protocol family:
+// ProviderHandshake's cookie and version. Its plugins are published at
+// chaos-lab/provider/<name>, and the registry checks a pinned provider's
+// protocol against it.
+var ProviderFamily = family.Family{
+	Name:      "chaos-lab-provider",
+	Type:      "chaos-lab/provider",
+	Protocols: []int{int(ProviderHandshake.ProtocolVersion)},
+	Cookie:    family.Cookie{Key: ProviderHandshake.MagicCookieKey, Value: ProviderHandshake.MagicCookieValue},
 }
 
 // ProviderPluginMap is the plugin set a provider binary serves.

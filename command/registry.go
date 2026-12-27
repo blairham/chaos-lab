@@ -14,6 +14,7 @@ import (
 	"slices"
 	"syscall"
 
+	"github.com/blairham/plugin-registry/family"
 	"github.com/blairham/plugin-registry/host"
 	"github.com/blairham/plugin-registry/hostcmd"
 	"github.com/hashicorp/cli"
@@ -59,7 +60,7 @@ func (m Meta) registryHost(cfg *Config, cfgPath string) (*host.Host, error) {
 		Namespace: registryNamespace,
 		LockPath:  lock,
 		Stderr:    m.Err,
-		Protocols: map[string]int{providerKind: int(chaos.ProviderHandshake.ProtocolVersion)},
+		Families:  []family.Family{chaos.ProviderFamily},
 	}
 	if cfg != nil {
 		h.Requires, h.Mirrors = cfg.Requires, cfg.Mirrors
