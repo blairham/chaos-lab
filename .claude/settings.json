@@ -1,12 +1,21 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
       "Bash(make build)",
       "Bash(make examples)",
       "Bash(make proto)",
       "Bash(go build:*)",
+      "Bash(go test:*)",
       "Bash(go vet:*)",
-      "Bash(go test:*)"
+      "Bash(go mod tidy)",
+      "Bash(go mod download)",
+      "Bash(go tool gofumpt:*)",
+      "Bash(gofmt:*)",
+      "Bash(pre-commit install)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)"
     ]
   }
 }
