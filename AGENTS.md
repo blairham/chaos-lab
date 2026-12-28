@@ -474,4 +474,7 @@ ported yet; they speak this same wire.
 
 ## Documentation
 
-`README.md` is the user-facing overview; this file is the design record. `docs/` holds the role a remote cluster needs.
+`README.md` is the user-facing overview; this file is the design record. `docs/` holds the user
+guides (`getting-started.md`, `reference/`, `architecture/`, indexed by `docs/README.md`) and the role
+a remote cluster needs (`remote-rbac.yaml`). A change to a flag, a knob or a capability updates the
+reference page that lists it.
