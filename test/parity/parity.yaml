@@ -1,20 +1,17 @@
 # What the parity check (.github/workflows/parity.yml) compares: every scenario
 # must PASS on every backend of backends.yaml. The record's mode is the
 # backend's name, so `chaos-lab history -coverage -by-mode -parity` reads it.
+#
+# RedisRoundTrip and KafkaRoundTrip are not compared until a Redis and Kafka
+# stand-in add-on is published (https://github.com/blairham/chaos-lab/issues/119):
+# without one they SKIP on every backend, and a scenario that passes nowhere
+# compares nothing. They come back here, and in run.sh, with the add-on.
 modes: [container, local, remote]
 scenarios:
   - HardKillRecovery
   - CPUStressStaysReady
-  - RedisRoundTrip
-  - KafkaRoundTrip
   - DeclaredEnvironmentRecovery
 
 # Where a backend legitimately differs, say so here, with the reason. An
 # entry whose difference no longer happens fails the check, so it goes away.
-differences:
-  - {scenario: RedisRoundTrip, mode: container, status: SKIP, reason: &standins "no Redis or Kafka stand-in add-on is published yet: https://github.com/blairham/chaos-lab/issues/119"}
-  - {scenario: RedisRoundTrip, mode: local, status: SKIP, reason: *standins}
-  - {scenario: RedisRoundTrip, mode: remote, status: SKIP, reason: *standins}
-  - {scenario: KafkaRoundTrip, mode: container, status: SKIP, reason: *standins}
-  - {scenario: KafkaRoundTrip, mode: local, status: SKIP, reason: *standins}
-  - {scenario: KafkaRoundTrip, mode: remote, status: SKIP, reason: *standins}
+differences: []
