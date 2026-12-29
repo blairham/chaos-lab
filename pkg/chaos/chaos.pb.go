@@ -806,7 +806,7 @@ type ScenarioInfo struct {
 	// compose file, ...) passed to the provider as-is. The host never reads them; relative
 	// paths are resolved against the run's working directory before they are
 	// sent. When set, providers ignore stack.
-	StackFiles    []string `protobuf:"bytes,7,rep,name=stack_files,json=stackFiles,proto3" json:"stack_files,omitempty"`
+	StackFiles    []string `protobuf:"bytes,6,rep,name=stack_files,json=stackFiles,proto3" json:"stack_files,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3621,7 +3621,7 @@ const file_chaos_proto_rawDesc = "" +
 	"\brequired\x18\x03 \x03(\x0e2\x14.chaoslab.CapabilityR\brequired\x12%\n" +
 	"\x05stack\x18\x04 \x01(\v2\x0f.chaoslab.StackR\x05stack\x12#\n" +
 	"\rrequired_caps\x18\x05 \x03(\tR\frequiredCaps\x12\x1f\n" +
-	"\vstack_files\x18\a \x03(\tR\n" +
+	"\vstack_files\x18\x06 \x03(\tR\n" +
 	"stackFiles\"\xe3\x01\n" +
 	"\n" +
 	"RunRequest\x12\x1a\n" +

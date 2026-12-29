@@ -262,7 +262,7 @@ message ScenarioInfo {
   // compose file, ...) passed to the provider as-is. The host never reads them; relative
   // paths are resolved against the run's working directory before they are
   // sent. When set, providers ignore stack.
-  repeated string stack_files = 7;
+  repeated string stack_files = 6;
 }
 
 message RunRequest {
