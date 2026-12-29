@@ -34,13 +34,15 @@ func TestTeardownRemovesOnlyWhatTheRunCreated(t *testing.T) {
 		info, host *cluster.Info
 		want       runtime.Down
 	}{
+		// A kept cluster loses the add-ons this run installed, and only
+		// those; a deleted one takes them with it.
 		{created, nil, runtime.Down{Delete: true}},
-		{found, nil, runtime.Down{}},
-		{nil, nil, runtime.Down{}},
+		{found, nil, runtime.Down{UninstallInstalled: true}},
+		{nil, nil, runtime.Down{UninstallInstalled: true}},
 		{created, found, runtime.Down{Delete: true}},
-		{found, found, runtime.Down{}},
+		{found, found, runtime.Down{UninstallInstalled: true}},
 		{created, created, runtime.Down{Delete: true, DeleteHost: true}},
-		{found, created, runtime.Down{DeleteHost: true}},
+		{found, created, runtime.Down{UninstallInstalled: true, DeleteHost: true}},
 	} {
 		if got := downFor(tc.info, tc.host); got != tc.want {
 			t.Errorf("downFor(created %v, host %v) = %+v, want %+v",

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/blairham/cluster-providers/cluster"
@@ -238,6 +239,8 @@ func (p *Provider) Teardown(ctx context.Context, runID string, sink host.Sink) e
 	d := downFor(r.env.Info, r.env.HostInfo)
 	if d.Delete {
 		p.step("deleting cluster " + p.block.Cluster + ", which this run created")
+	} else if len(r.env.Installed) > 0 {
+		p.step(fmt.Sprintf("uninstalling %s, which this run installed", strings.Join(r.env.Installed, ", ")))
 	}
 	if err := r.env.Down(ctx, d); err != nil {
 		errs = append(errs, err)
@@ -246,14 +249,17 @@ func (p *Provider) Teardown(ctx context.Context, runID string, sink host.Sink) e
 }
 
 // downFor is what a run's teardown removes from its cluster and host: each
-// only when this run's Up created it. Add-ons are never uninstalled: on a
-// deleted cluster they go with it, and on a kept one they may be the
-// owner's.
+// only when this run's Up created it. On a cluster that is kept, the
+// add-ons this run installed are uninstalled, last first, and any that were
+// there before the run are left alone (the runtime's Env.Installed); on a
+// deleted cluster they go with it.
 func downFor(info, hostInfo *cluster.Info) runtime.Down {
-	return runtime.Down{
+	d := runtime.Down{
 		Delete:     info != nil && info.Created,
 		DeleteHost: hostInfo != nil && hostInfo.Created,
 	}
+	d.UninstallInstalled = !d.Delete
+	return d
 }
 
 // Close releases an attached environment's session and files. It removes

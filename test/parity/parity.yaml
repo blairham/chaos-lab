@@ -5,14 +5,16 @@ modes: [container, local, remote]
 scenarios:
   - HardKillRecovery
   - CPUStressStaysReady
+  - RedisRoundTrip
+  - KafkaRoundTrip
   - DeclaredEnvironmentRecovery
 
-# Where a backend legitimately differs, say so here, with the reason:
-#
-#   - scenario: CPUStressStaysReady
-#     mode: remote
-#     status: SKIP   # or FAIL
-#     reason: why this cannot be the same, with a link to its issue
-#
-# An entry whose difference no longer happens fails the check, so it goes away.
-differences: []
+# Where a backend legitimately differs, say so here, with the reason. An
+# entry whose difference no longer happens fails the check, so it goes away.
+differences:
+  - {scenario: RedisRoundTrip, mode: container, status: SKIP, reason: &standins "no Redis or Kafka stand-in add-on is published yet: https://github.com/blairham/chaos-lab/issues/119"}
+  - {scenario: RedisRoundTrip, mode: local, status: SKIP, reason: *standins}
+  - {scenario: RedisRoundTrip, mode: remote, status: SKIP, reason: *standins}
+  - {scenario: KafkaRoundTrip, mode: container, status: SKIP, reason: *standins}
+  - {scenario: KafkaRoundTrip, mode: local, status: SKIP, reason: *standins}
+  - {scenario: KafkaRoundTrip, mode: remote, status: SKIP, reason: *standins}

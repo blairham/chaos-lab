@@ -27,4 +27,7 @@ run() {
 
 run HardKillRecovery -stack stack.yaml --set component=web
 run CPUStressStaysReady -stack stack.yaml --set component=web
+# These SKIP until a stand-in add-on is published (parity.yaml's differences).
+run RedisRoundTrip -stack stack.yaml
+run KafkaRoundTrip -stack stack.yaml
 run DeclaredEnvironmentRecovery

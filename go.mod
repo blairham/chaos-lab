@@ -182,6 +182,6 @@ require (
 	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 )
 
-replace github.com/blairham/cluster-providers/runtime => ../cluster-providers-prometheus-plugin-87/runtime
+replace github.com/blairham/cluster-providers/runtime => ../cluster-providers-addon-ownership-90/runtime
 
-replace github.com/blairham/cluster-providers => ../cluster-providers-prometheus-plugin-87
+replace github.com/blairham/cluster-providers => ../cluster-providers-addon-ownership-90
