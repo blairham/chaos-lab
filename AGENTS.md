@@ -118,7 +118,14 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   Fuzz); its checks report as `CI / <job>`. `dotnet.yml` builds and tests the .NET SDK and examples,
   and runs `internal/hostdeath` with its .NET plugins, when they, the bridge, `sdk/go/hostwatch`,
   `chaos.proto` or `caps.go` change; it is not a required check. `integration.yml` runs `make integration` on every pull
-  request, push to `main` and weekly; it is not a required check. `pr-title.yml` requires a Conventional Commit title.
+  request, push to `main` and weekly; it is not a required check. **`e2e.yml` is a required check**
+  (`E2E (kubernetes)`): with the published plugins pinned by `init`, it provisions a kind cluster and
+  runs HardKillRecovery and NetworkPartitionRecovery with the chaosmesh and prometheus add-ons, then
+  checks the cluster is gone; on a cluster made outside chaos-lab it checks the cluster is kept, an
+  add-on the run installed is uninstalled and one already there is left; it attaches to a Deployment
+  made by hand and checks nothing changed; and it checks no process is left and a sentinel
+  `~/.kube/config` is byte-for-byte unchanged. `parity.yml` compares the backends of
+  `test/parity/backends.yaml` weekly and on a change to them. `pr-title.yml` requires a Conventional Commit title.
 - Releases are release-please's (`release-please.yml`): merging its `chore(main): release X.Y.Z`
   pull request tags and calls `release.yml`, which runs `go-release.yml`: `chaos-lab` and
   `chaos-lab-exec-scenario` archives, a signed `checksums.txt`, provenance, and the bottled Homebrew formula
