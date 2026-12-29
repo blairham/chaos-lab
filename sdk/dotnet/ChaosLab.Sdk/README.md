@@ -120,7 +120,7 @@ A scenario can declare the environment it needs instead of naming files; a provi
 compose renders it with chaos-lab's `sdk/go/rig`, whose package doc lists the knobs:
 
 ```csharp
-public Chaoslab.RigSpec? Rig => Rigs.Of("web", "cache")
+public Chaoslab.Stack? Rig => Rigs.Of("web", "cache")
     .Knob("web.image", "nginx:1.27-alpine")
     .Knob("web.depends_on", "cache:service_healthy")
     .Knob("cache.image", "redis:7.4")

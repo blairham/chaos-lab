@@ -1,0 +1,178 @@
+// The shared wire of chaos.proto, pinned by TestSharedWireOnlyGrows.
+// Programs that carry an older copy of chaos.proto decode these entries:
+// never renumber, retype or remove one. Add with -update-wire; never edit
+// an existing line by hand. Names after '#' are not compared.
+field chaoslab.BoolReply.1 bool optional # value
+field chaoslab.ChaosMeshHandle.1 string optional # name
+field chaoslab.ChaosMeshHandle.2 string optional # namespace
+field chaoslab.ChaosMeshHandle.3 string optional # kind
+field chaoslab.ChaosMeshHandle.4 string optional # rendered_yaml
+field chaoslab.ChaosMeshReq.1 string optional # kind
+field chaoslab.ChaosMeshReq.2 string optional # spec_json
+field chaoslab.ChaosMeshReq.3 string optional # duration
+field chaoslab.ChaosMeshReq.4 string optional # name
+field chaoslab.ChaosMeshReq.5 bool optional # dry_run
+field chaoslab.ChaosMeshReq.6 string optional # component
+field chaoslab.ChaosMeshReq.7 string optional # target_component
+field chaoslab.Component.1 string optional # component
+field chaoslab.CrashReq.1 string optional # component
+field chaoslab.CrashReq.2 int64 optional # timeout_ms
+field chaoslab.CreateTopicsReq.1 string repeated # topics
+field chaoslab.CreateTopicsReq.2 int32 optional # partitions
+field chaoslab.CreateTopicsReq.3 int32 optional # replication_factor
+field chaoslab.DeletePodReq.1 string optional # component
+field chaoslab.DeletePodReq.2 string optional # pod
+field chaoslab.DeletePodReq.3 bool optional # graceful
+field chaoslab.DeleteTopicsReq.1 string repeated # topics
+field chaoslab.DescribeRequest.1 string optional # name
+field chaoslab.EnvOverride.1 message repeated chaoslab.EnvOverride.EnvEntry # env
+field chaoslab.EnvOverride.EnvEntry.1 string optional # key
+field chaoslab.EnvOverride.EnvEntry.2 string optional # value
+field chaoslab.ExecReply.1 int32 optional # exit_code
+field chaoslab.ExecReply.2 bytes optional # stdout
+field chaoslab.ExecReply.3 bytes optional # stderr
+field chaoslab.ExecReq.1 string optional # component
+field chaoslab.ExecReq.2 string repeated # argv
+field chaoslab.ExecReq.3 bytes optional # stdin
+field chaoslab.ExtCallReq.1 string optional # op
+field chaoslab.ExtCallReq.2 bytes optional # payload
+field chaoslab.ExtCallReq.3 string optional # target_endpoint
+field chaoslab.ExtReq.1 string optional # op
+field chaoslab.ExtReq.2 bytes optional # payload
+field chaoslab.ExtResp.1 bytes optional # payload
+field chaoslab.ExtensionInfo.1 string optional # name
+field chaoslab.ExtensionInfo.2 string repeated # ops
+field chaoslab.ExtensionInfo.3 string repeated # provides
+field chaoslab.ExtensionInfo.4 string repeated # requires
+field chaoslab.HttpCode.1 int32 optional # code
+field chaoslab.HttpReq.1 string optional # method
+field chaoslab.HttpReq.2 string optional # component
+field chaoslab.HttpReq.3 string optional # path
+field chaoslab.HttpReq.4 message repeated chaoslab.HttpReq.HeadersEntry # headers
+field chaoslab.HttpReq.5 bytes optional # body
+field chaoslab.HttpReq.6 string optional # pod
+field chaoslab.HttpReq.HeadersEntry.1 string optional # key
+field chaoslab.HttpReq.HeadersEntry.2 string optional # value
+field chaoslab.HttpResp.1 int32 optional # code
+field chaoslab.HttpResp.2 message repeated chaoslab.HttpResp.HeadersEntry # headers
+field chaoslab.HttpResp.3 bytes optional # body
+field chaoslab.HttpResp.HeadersEntry.1 string optional # key
+field chaoslab.HttpResp.HeadersEntry.2 string optional # value
+field chaoslab.KafkaConsumeReq.1 string optional # topic
+field chaoslab.KafkaConsumeReq.2 int64 optional # since_unix_nanos
+field chaoslab.KafkaConsumeReq.3 string optional # substr
+field chaoslab.KafkaConsumeReq.4 int64 optional # timeout_ms
+field chaoslab.KafkaProduceReq.1 string optional # topic
+field chaoslab.KafkaProduceReq.2 string optional # key
+field chaoslab.KafkaProduceReq.3 bytes optional # value
+field chaoslab.KafkaProduceReq.4 message repeated chaoslab.KafkaProduceReq.HeadersEntry # headers
+field chaoslab.KafkaProduceReq.HeadersEntry.1 string optional # key
+field chaoslab.KafkaProduceReq.HeadersEntry.2 string optional # value
+field chaoslab.LogLine.1 string optional # line
+field chaoslab.LogLine.2 string optional # component
+field chaoslab.LogLine.3 int64 optional # ts_unix_nanos
+field chaoslab.LogLines.1 string repeated # lines
+field chaoslab.LogReq.1 string optional # component
+field chaoslab.LogReq.2 int64 optional # since_unix_nanos
+field chaoslab.LogReq.3 string optional # pod
+field chaoslab.PodList.1 string repeated # pods
+field chaoslab.PodMetricReply.1 message repeated chaoslab.PodMetricReply.ValuesEntry # values
+field chaoslab.PodMetricReply.ValuesEntry.1 string optional # key
+field chaoslab.PodMetricReply.ValuesEntry.2 double optional # value
+field chaoslab.PodMetricReq.1 string optional # component
+field chaoslab.PodMetricReq.2 int32 optional # port
+field chaoslab.PodMetricReq.3 string optional # metric_name
+field chaoslab.PodMetricReq.4 message repeated chaoslab.PodMetricReq.LabelsEntry # labels
+field chaoslab.PodMetricReq.LabelsEntry.1 string optional # key
+field chaoslab.PodMetricReq.LabelsEntry.2 string optional # value
+field chaoslab.PodRef.1 string optional # component
+field chaoslab.PodRef.2 string optional # pod
+field chaoslab.RedisKV.1 string optional # key
+field chaoslab.RedisKV.2 string optional # value
+field chaoslab.RedisKeys.1 string repeated # keys
+field chaoslab.RedisPattern.1 string optional # pattern
+field chaoslab.RunEvent.1 message optional chaoslab.Step # step
+field chaoslab.RunEvent.2 message optional chaoslab.LogLine # log
+field chaoslab.RunEvent.3 message optional chaoslab.Verdict # verdict
+field chaoslab.RunRequest.1 string optional # scenario
+field chaoslab.RunRequest.2 string optional # target_endpoint
+field chaoslab.RunRequest.3 string optional # run_token
+field chaoslab.RunRequest.4 message repeated chaoslab.RunRequest.ParamsEntry # params
+field chaoslab.RunRequest.ParamsEntry.1 string optional # key
+field chaoslab.RunRequest.ParamsEntry.2 string optional # value
+field chaoslab.ScaleReq.1 string optional # component
+field chaoslab.ScaleReq.2 int32 optional # replicas
+field chaoslab.ScenarioInfo.1 string optional # name
+field chaoslab.ScenarioInfo.2 string optional # description
+field chaoslab.ScenarioInfo.3 enum repeated chaoslab.Capability # required
+field chaoslab.ScenarioInfo.4 message optional chaoslab.Stack # stack
+field chaoslab.ScenarioInfo.5 string repeated # required_caps
+field chaoslab.ScenarioInfo.6 string repeated # stack_files
+field chaoslab.ScenarioList.1 message repeated chaoslab.ScenarioInfo # scenarios
+field chaoslab.Stack.1 string repeated # components
+field chaoslab.Stack.2 message repeated chaoslab.Stack.KnobsEntry # knobs
+field chaoslab.Stack.3 message repeated chaoslab.Stack.EnvOverridesEntry # env_overrides
+field chaoslab.Stack.EnvOverridesEntry.1 string optional # key
+field chaoslab.Stack.EnvOverridesEntry.2 message optional chaoslab.EnvOverride # value
+field chaoslab.Stack.KnobsEntry.1 string optional # key
+field chaoslab.Stack.KnobsEntry.2 string optional # value
+field chaoslab.Step.1 string optional # text
+field chaoslab.Step.2 int64 optional # ts_unix_nanos
+field chaoslab.StringReply.1 string optional # value
+field chaoslab.TargetInfo.1 string optional # name
+field chaoslab.TargetInfo.2 string optional # label
+field chaoslab.TargetInfo.3 enum repeated chaoslab.Capability # capabilities
+field chaoslab.TargetInfo.4 string repeated # capability_names
+field chaoslab.TargetInfo.5 message repeated chaoslab.TargetInfo.UnavailableEntry # unavailable
+field chaoslab.TargetInfo.UnavailableEntry.1 string optional # key
+field chaoslab.TargetInfo.UnavailableEntry.2 string optional # value
+field chaoslab.Verdict.1 enum optional chaoslab.Status # status
+field chaoslab.Verdict.2 string optional # summary
+field chaoslab.Verdict.3 string repeated # steps
+field chaoslab.Verdict.4 bool optional # status_set
+field chaoslab.WipeReq.1 string optional # component
+field chaoslab.WipeReq.2 string repeated # paths
+rpc chaoslab.Extension.Call chaoslab.ExtCallReq -> chaoslab.ExtResp
+rpc chaoslab.Extension.DescribeExtension chaoslab.Empty -> chaoslab.ExtensionInfo
+rpc chaoslab.Scenario.Describe chaoslab.DescribeRequest -> chaoslab.ScenarioInfo
+rpc chaoslab.Scenario.List chaoslab.Empty -> chaoslab.ScenarioList
+rpc chaoslab.Scenario.Run chaoslab.RunRequest -> chaoslab.RunEvent stream
+rpc chaoslab.Target.ConsumeKafkaSince chaoslab.KafkaConsumeReq -> chaoslab.BoolReply
+rpc chaoslab.Target.CreateTopics chaoslab.CreateTopicsReq -> chaoslab.Empty
+rpc chaoslab.Target.DeletePod chaoslab.DeletePodReq -> chaoslab.Empty
+rpc chaoslab.Target.DeleteTopics chaoslab.DeleteTopicsReq -> chaoslab.Empty
+rpc chaoslab.Target.Exec chaoslab.ExecReq -> chaoslab.ExecReply
+rpc chaoslab.Target.Ext chaoslab.ExtReq -> chaoslab.ExtResp
+rpc chaoslab.Target.GracefulStop chaoslab.Component -> chaoslab.Empty
+rpc chaoslab.Target.HardKill chaoslab.Component -> chaoslab.Empty
+rpc chaoslab.Target.HttpReady chaoslab.Component -> chaoslab.HttpCode
+rpc chaoslab.Target.HttpRequest chaoslab.HttpReq -> chaoslab.HttpResp
+rpc chaoslab.Target.Info chaoslab.Empty -> chaoslab.TargetInfo
+rpc chaoslab.Target.InjectChaosMesh chaoslab.ChaosMeshReq -> chaoslab.ChaosMeshHandle
+rpc chaoslab.Target.KafkaBootstrap chaoslab.Empty -> chaoslab.StringReply
+rpc chaoslab.Target.ListPods chaoslab.Component -> chaoslab.PodList
+rpc chaoslab.Target.LogLinesSince chaoslab.LogReq -> chaoslab.LogLines
+rpc chaoslab.Target.PodMetric chaoslab.PodMetricReq -> chaoslab.PodMetricReply
+rpc chaoslab.Target.PodReady chaoslab.PodRef -> chaoslab.BoolReply
+rpc chaoslab.Target.ProduceKafka chaoslab.KafkaProduceReq -> chaoslab.Empty
+rpc chaoslab.Target.RedisSAdd chaoslab.RedisKV -> chaoslab.Empty
+rpc chaoslab.Target.RedisScan chaoslab.RedisPattern -> chaoslab.RedisKeys
+rpc chaoslab.Target.RedisSet chaoslab.RedisKV -> chaoslab.Empty
+rpc chaoslab.Target.RevertChaosMesh chaoslab.ChaosMeshHandle -> chaoslab.Empty
+rpc chaoslab.Target.Scale chaoslab.ScaleReq -> chaoslab.Empty
+rpc chaoslab.Target.WaitChaosInjected chaoslab.ChaosMeshHandle -> chaoslab.BoolReply
+rpc chaoslab.Target.WaitForCrashLoop chaoslab.CrashReq -> chaoslab.BoolReply
+rpc chaoslab.Target.WipePaths chaoslab.WipeReq -> chaoslab.Empty
+value chaoslab.Capability.0 # CAP_UNSPECIFIED
+value chaoslab.Capability.1 # CAP_INFRA_FAULT
+value chaoslab.Capability.2 # CAP_LEGACY_2
+value chaoslab.Capability.3 # CAP_LEGACY_3
+value chaoslab.Capability.4 # CAP_STATE_DUMP
+value chaoslab.Capability.5 # CAP_CONFIG_FAULT
+value chaoslab.Capability.6 # CAP_KAFKA_ADMIN
+value chaoslab.Capability.7 # CAP_METRICS_SCRAPE
+value chaoslab.Capability.8 # CAP_CHAOS_MESH
+value chaoslab.Capability.9 # CAP_POD_SCOPED
+value chaoslab.Status.0 # STATUS_PASS
+value chaoslab.Status.1 # STATUS_FAIL
+value chaoslab.Status.2 # STATUS_SKIP

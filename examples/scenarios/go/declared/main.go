@@ -39,7 +39,7 @@ func (declared) Required() []scenario.Capability {
 }
 
 // Rig is the environment: no compose file exists for it anywhere.
-func (declared) Rig() *scenario.RigSpec {
+func (declared) Rig() *scenario.Stack {
 	r := scenario.Rig("web", "cache")
 	for k, v := range map[string]string{
 		"web.image":      "nginx:1.27-alpine",

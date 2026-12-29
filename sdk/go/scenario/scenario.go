@@ -71,26 +71,31 @@ type Scenario interface {
 	Run(ctx context.Context, t *Target) Verdict
 }
 
-// RigSpec is the infrastructure a scenario declares it needs. The environment
-// provider decides what each component name means.
-type RigSpec = chaos.RigSpec
+// Stack is the environment a scenario declares it needs: component names,
+// knobs and env overrides, which the host renders into a stack.
+type Stack = chaos.Stack
 
-// Rig builds a RigSpec from component names — sugar for a scenario's Rig().
-// RigSpec is a type alias for the generated chaos.RigSpec, which lives in another
+// RigSpec is the name Stack had until v0.14.0.
+//
+// Deprecated: use Stack.
+type RigSpec = Stack
+
+// Rig builds a Stack from component names: sugar for a scenario's Rig().
+// Stack is a type alias for the generated chaos.Stack, which lives in another
 // package, so the builder helpers below are functions (Go forbids methods on an
 // alias to a non-local type) that mutate-and-return for fluent composition:
 //
 //	scenario.WithEnv(scenario.Rig("api", "redis"), "api", map[string]string{
 //		"FEATURE_CACHE": "on",
 //	})
-func Rig(components ...string) *RigSpec { return &RigSpec{Components: components} }
+func Rig(components ...string) *Stack { return &Stack{Components: components} }
 
-// WithEnv sets environment-variable overrides applied to one rig component when a
-// provider stands it up: how a scenario "sets the stage" (e.g. flipping a
+// WithEnv sets environment-variable overrides applied to one component when
+// the stack is brought up: how a scenario "sets the stage" (e.g. flipping a
 // feature flag for an on/off A/B). Returns r.
-func WithEnv(r *RigSpec, component string, env map[string]string) *RigSpec {
+func WithEnv(r *Stack, component string, env map[string]string) *Stack {
 	if r == nil {
-		r = &RigSpec{}
+		r = &Stack{}
 	}
 	if r.EnvOverrides == nil {
 		r.EnvOverrides = make(map[string]*chaos.EnvOverride, 1)
@@ -99,10 +104,10 @@ func WithEnv(r *RigSpec, component string, env map[string]string) *RigSpec {
 	return r
 }
 
-// WithKnob sets a single tuning knob on the rig (e.g. a replica count). Returns r.
-func WithKnob(r *RigSpec, key, value string) *RigSpec {
+// WithKnob sets a single tuning knob on the stack (e.g. a replica count). Returns r.
+func WithKnob(r *Stack, key, value string) *Stack {
 	if r == nil {
-		r = &RigSpec{}
+		r = &Stack{}
 	}
 	if r.Knobs == nil {
 		r.Knobs = make(map[string]string, 1)
@@ -112,8 +117,9 @@ func WithKnob(r *RigSpec, key, value string) *RigSpec {
 }
 
 // Rigged is an optional interface: a scenario implements it to declare the
-// infrastructure its rig needs, so a provider stands up only that.
-type Rigged interface{ Rig() *RigSpec }
+// Stack it needs, so only that is brought up. (The method keeps its name:
+// Stacked.Stack below already names a scenario's stack files.)
+type Rigged interface{ Rig() *Stack }
 
 // Stacked is the declarative alternative to Rigged: the scenario names
 // environment files (a stack file, a compose file, ...) that the host passes,
@@ -273,19 +279,19 @@ func (s *server) Run(req *chaos.RunRequest, stream grpc.ServerStreamingServer[ch
 }
 
 func infoOf(sc Scenario) *chaos.ScenarioInfo {
-	var rig *chaos.RigSpec
+	var declared *chaos.Stack
 	if r, ok := sc.(Rigged); ok {
-		rig = r.Rig()
+		declared = r.Rig()
 	}
-	var stack []string
+	var files []string
 	if st, ok := sc.(Stacked); ok {
-		stack = st.Stack()
+		files = st.Stack()
 	}
 	return &chaos.ScenarioInfo{
 		Name:         sc.Name(),
 		Description:  sc.Description(),
 		RequiredCaps: sc.Required(),
-		Rig:          rig,
-		StackFiles:   stack,
+		Stack:        declared,
+		StackFiles:   files,
 	}
 }

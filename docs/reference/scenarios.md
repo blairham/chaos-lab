@@ -71,7 +71,7 @@ components, knobs and environment overrides, and a provider that runs compose re
 [`examples/scenarios/go/declared`](../../examples/scenarios/go/declared/main.go)):
 
 ```go
-func (s myScenario) Rig() *scenario.RigSpec {
+func (s myScenario) Rig() *scenario.Stack {
 	r := scenario.Rig("web", "cache")
 	scenario.WithKnob(r, "web.image", "nginx:1.27-alpine")
 	scenario.WithKnob(r, "web.depends_on", "cache:service_healthy")

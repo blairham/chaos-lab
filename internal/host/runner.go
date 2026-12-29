@@ -285,7 +285,7 @@ func environment(
 	}
 	env, err = opts.Provider.Provision(ctx, &chaos.ProvisionRequest{
 		RunId:            runID,
-		Rig:              info.GetRig(),
+		Stack:            info.GetStack(),
 		EnvironmentFiles: files,
 		WorkDir:          opts.WorkDir,
 		Options:          opts.ProviderOptions,

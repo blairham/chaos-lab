@@ -39,7 +39,7 @@ public interface IScenario
     /// which a provider stands up for the run; null to use whatever the provider is given.
     /// Build it with <see cref="Rigs"/>.
     /// </summary>
-    Chaoslab.RigSpec? Rig => null;
+    Chaoslab.Stack? Rig => null;
 
     /// <summary>
     /// Environment files (a compose file, for example) handed to the provider as they are.
@@ -52,29 +52,29 @@ public interface IScenario
 }
 
 /// <summary>
-/// Builds a <see cref="Chaoslab.RigSpec"/>: <c>Rigs.Of("web", "cache").Knob("web.image",
+/// Builds a <see cref="Chaoslab.Stack"/>: <c>Rigs.Of("web", "cache").Knob("web.image",
 /// "nginx").Env("web", new() { ["GREETING"] = "hi" })</c>. A provider that runs compose
 /// renders it with chaos-lab's sdk/go/rig, whose package doc lists the knobs.
 /// </summary>
 public static class Rigs
 {
     /// <summary>A rig of the named components.</summary>
-    public static Chaoslab.RigSpec Of(params string[] components)
+    public static Chaoslab.Stack Of(params string[] components)
     {
-        var r = new Chaoslab.RigSpec();
+        var r = new Chaoslab.Stack();
         r.Components.AddRange(components);
         return r;
     }
 
     /// <summary>Sets one knob, named <c>component.knob</c>.</summary>
-    public static Chaoslab.RigSpec Knob(this Chaoslab.RigSpec r, string key, string value)
+    public static Chaoslab.Stack Knob(this Chaoslab.Stack r, string key, string value)
     {
         r.Knobs[key] = value;
         return r;
     }
 
     /// <summary>Sets one component's environment variables, replacing any set before.</summary>
-    public static Chaoslab.RigSpec Env(this Chaoslab.RigSpec r, string component, IReadOnlyDictionary<string, string> env)
+    public static Chaoslab.Stack Env(this Chaoslab.Stack r, string component, IReadOnlyDictionary<string, string> env)
     {
         var o = new Chaoslab.EnvOverride();
         foreach (var (k, v) in env)

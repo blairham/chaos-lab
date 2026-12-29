@@ -40,9 +40,9 @@ Then `chaos-lab run -s <scenario> -provider <name>` provisions, runs and tears d
 the environment standing, and `-attach -provider <name>` asks the provider to describe one that
 already exists.
 
-- **A provider never sees a scenario.** It gets a `RigSpec` (component names, knobs, environment
+- **A provider never sees a scenario.** It gets a `Stack` (component names, knobs, environment
   overrides) or a list of environment files (a stack file, a compose file) as absolute paths, and the
-  opaque `-provider-opt` bag. A provider that runs compose turns a `RigSpec` into a project with
+  opaque `-provider-opt` bag. A provider that runs compose turns a `Stack` into a project with
   [`sdk/go/rig`](scenarios.md#declaring-the-environment).
 - **It answers with a descriptor**: an explicit kube context, a namespace, and per component a pod
   label selector, plus optionally the controller for Scale, the HTTP port, the container and the
