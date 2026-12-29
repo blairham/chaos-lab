@@ -95,7 +95,7 @@ public class WireTests
             "S", "d", new[] { "CAP_INFRA_FAULT", Capability.ChaosMesh, "kv-probe" }, rig, new[] { "compose.yaml" }));
         Assert.Equal(new[] { Chaoslab.Capability.CapInfraFault }, info.Required);
         Assert.Equal(new[] { Capability.ChaosMesh, "kv-probe" }, info.RequiredCaps);
-        Assert.Equal("nginx", info.Rig.Knobs["web.image"]);
+        Assert.Equal("nginx", info.Stack.Knobs["web.image"]);
         Assert.Equal(new[] { "compose.yaml" }, info.StackFiles);
     }
 

@@ -25,7 +25,7 @@ public sealed record ScenarioDescriptor(
     string Name,
     string Description,
     IReadOnlyList<string> Required,
-    Chaoslab.RigSpec? Rig = null,
+    Chaoslab.Stack? Rig = null,
     IReadOnlyList<string>? StackFiles = null)
 {
     /// <summary>
@@ -37,7 +37,7 @@ public sealed record ScenarioDescriptor(
         string name,
         string description,
         IReadOnlyList<Chaoslab.Capability> required,
-        Chaoslab.RigSpec? rig = null,
+        Chaoslab.Stack? rig = null,
         IReadOnlyList<string>? stackFiles = null)
         : this(name, description, Capability.NamesOf(required), rig, stackFiles)
     {
@@ -238,7 +238,7 @@ internal sealed class RawScenarioService : Chaoslab.Scenario.ScenarioBase
         }
         if (d.Rig is not null)
         {
-            info.Rig = d.Rig;
+            info.Stack = d.Rig;
         }
         if (d.StackFiles is not null)
         {

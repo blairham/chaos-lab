@@ -13,12 +13,12 @@ import (
 	"github.com/blairham/chaos-lab/sdk/go/rig"
 )
 
-func spec(knobs map[string]string, components ...string) *chaos.RigSpec {
-	return &chaos.RigSpec{Components: components, Knobs: knobs}
+func spec(knobs map[string]string, components ...string) *chaos.Stack {
+	return &chaos.Stack{Components: components, Knobs: knobs}
 }
 
 // render renders spec and reads the YAML back, as compose would.
-func render(t *testing.T, s *chaos.RigSpec) (*rig.Project, map[string]any) {
+func render(t *testing.T, s *chaos.Stack) (*rig.Project, map[string]any) {
 	t.Helper()
 	p, err := rig.Compose(s, rig.Options{BaseDir: "/work"})
 	if err != nil {
@@ -78,7 +78,7 @@ func list(t *testing.T, v any) []any {
 }
 
 func TestEveryComponentIsAServiceThatComesBack(t *testing.T) {
-	p, doc := render(t, &chaos.RigSpec{
+	p, doc := render(t, &chaos.Stack{
 		Components: []string{"api", "cache", "migrate"},
 		Knobs: map[string]string{
 			"api.image":         "ghcr.io/x/api:1",
@@ -125,7 +125,7 @@ func TestEveryComponentIsAServiceThatComesBack(t *testing.T) {
 
 // Compose would expand $VAR in values; a scenario means them literally.
 func TestDollarSignsReachTheContainerLiterally(t *testing.T) {
-	p, _ := render(t, &chaos.RigSpec{
+	p, _ := render(t, &chaos.Stack{
 		Components:   []string{"web"},
 		Knobs:        map[string]string{"web.image": "nginx", "web.command": `printf '%s' "$GREETING" > /tmp/x`},
 		EnvOverrides: map[string]*chaos.EnvOverride{"web": {Env: map[string]string{"PRICE": "$5"}}},
@@ -172,7 +172,7 @@ func TestCommandsAndPaths(t *testing.T) {
 
 func TestRefusals(t *testing.T) {
 	cases := map[string]struct {
-		spec *chaos.RigSpec
+		spec *chaos.Stack
 		want string
 	}{
 		"no components":      {spec(nil), "no components"},

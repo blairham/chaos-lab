@@ -34,7 +34,7 @@ kube context explicitly: the current context is never a fallback.
 | Faults | hard kill (Chaos Mesh container-kill, or a grace-0 delete of a pod with a controller), pod delete, graceful stop, scale, file wipes, and Chaos Mesh's PodChaos, NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos and TimeChaos scoped to a component |
 | Observations | pod status, UIDs and restarts, readiness, log lines, crash loops, HTTP requests and readiness (HTTP or HTTPS), exec, `/metrics` scraping, container CPU and memory from Prometheus |
 | Data stores | Kafka (produce, consume, topics; TLS, SCRAM, PLAIN and MSK IAM) and Redis (standalone or cluster mode), in the cluster by port-forward or at their real addresses |
-| Scenarios | Go and .NET SDKs; any other language through the `chaos-lab-exec-scenario` bridge; a scenario can declare its whole environment (a `RigSpec`) |
+| Scenarios | Go and .NET SDKs; any other language through the `chaos-lab-exec-scenario` bridge; a scenario can declare its whole environment (a `Stack`) |
 | Providers | a Go SDK; kind-compose and k3s providers published as signed plugins and pinned in `chaos-lab.lock`; `-attach` to an environment that already exists |
 | Runs | run modes from a config file, a history of every run, coverage and a parity check across modes |
 

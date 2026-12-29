@@ -61,7 +61,7 @@ status, or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
 | `sdk/go/provider` | the Go SDK for provider authors |
 | `sdk/go/extension` | `Serve` for an extension plugin |
 | `sdk/go/hostwatch` | the parent watch every plugin runs |
-| `sdk/go/rig` | renders a declared environment (`RigSpec`) into a compose project; the only place knobs get their meaning |
+| `sdk/go/rig` | renders a declared environment (`Stack`) into a compose project; the only place knobs get their meaning |
 | `sdk/dotnet/ChaosLab.Sdk` | the .NET SDK for scenario authors |
 | `internal/host` | plugin discovery, the per-run Target socket, extension routing, the provider client, and the runner |
 | `internal/kubetarget` | the Target every run drives: Kubernetes primitives over client-go, built from a descriptor alone |

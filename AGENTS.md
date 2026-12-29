@@ -59,7 +59,7 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 - `sdk/go/extension/` — `Serve` for an extension plugin.
 - `sdk/go/hostwatch/` — the parent watch every plugin runs (see *Plugin lifetime*); the serve helpers
   and the bridge start it.
-- `sdk/go/rig/` — renders the environment a scenario declares (a `RigSpec`) into a docker-compose
+- `sdk/go/rig/` — renders the environment a scenario declares (a `Stack`) into a docker-compose
   project. The only place knobs get their meaning: every provider that runs compose renders through
   it, so backends cannot drift. Unknown knobs and malformed values are errors.
 - `internal/host/` — plugin discovery, the per-run Target socket, extension routing, the provider
@@ -150,9 +150,9 @@ type Provider interface {
 func main() { provider.Serve(myProvider{}) }
 ```
 
-- **A provider never sees a scenario.** It gets a `RigSpec` (component names, knobs, env overrides)
+- **A provider never sees a scenario.** It gets a `Stack` (component names, knobs, env overrides)
   or a list of environment files (a stack file, a compose file), absolute paths, and the opaque
-  `-provider-opt` bag. A provider that runs compose turns a `RigSpec` into a project with
+  `-provider-opt` bag. A provider that runs compose turns a `Stack` into a project with
   `sdk/go/rig`; the knobs are listed in its package doc. A component restarts `always` unless its
   `restart` knob says otherwise, so a killed container comes back.
 - **It answers with a descriptor**: an explicit kube context, a namespace, and per component a pod
@@ -343,7 +343,7 @@ ready).
 **Build secrets** (`build_secrets: id=ENV_VAR,...`, #86) render as the service's `build.secrets` plus a top-level
 `secrets: {id: {environment: ENV_VAR}}`, so a Dockerfile's `RUN --mount=type=secret,id=id` gets the variable from the
 environment of whatever runs the build (chaos-lab's, inherited by the provider and kind-compose). Only the name is in
-the RigSpec, the rendered file and the run record, never a value, and the knob refuses anything that is not a variable
+the Stack, the rendered file and the run record, never a value, and the knob refuses anything that is not a variable
 name. Two components may share an id only with the same variable. Needs kind-compose v0.14.0 or later, which passes
 `build.secrets` to `docker build` (kind-compose#91); an older one ignores them, and the build sees an empty mount.
 

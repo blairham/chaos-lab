@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Blair Hamilton
 // SPDX-License-Identifier: Apache-2.0
 
-// Package rig renders the environment a scenario declares (a RigSpec) into a
-// docker-compose project. It is the only place a RigSpec gets its meaning:
+// Package rig renders the environment a scenario declares (a Stack) into a
+// docker-compose project. It is the only place a Stack gets its meaning:
 // every provider that can run a compose project renders through it, so the
 // same scenario gets the same environment whichever backend runs it.
 //
@@ -69,7 +69,7 @@ import (
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
-// Options are what rendering needs besides the RigSpec.
+// Options are what rendering needs besides the Stack.
 type Options struct {
 	// BaseDir is what relative build contexts and host paths are resolved
 	// against: the run's working directory. Required, because the rendered
@@ -271,7 +271,7 @@ var setters = map[string]func(*knobs, string) error{
 }
 
 // Compose renders spec. Its errors name the component and the knob.
-func Compose(spec *chaos.RigSpec, o Options) (*Project, error) {
+func Compose(spec *chaos.Stack, o Options) (*Project, error) {
 	if !filepath.IsAbs(o.BaseDir) {
 		return nil, fmt.Errorf("rig: base directory %q is not absolute", o.BaseDir)
 	}
@@ -431,7 +431,7 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // buildSecrets is id=VAR,...: the build mounts secret id, whose value is the
 // variable VAR in the environment of whatever runs the build. Only the
-// variable's name is rendered, so the value never reaches the RigSpec, the
+// variable's name is rendered, so the value never reaches the Stack, the
 // compose file or a run record. Two components may share an id only when
 // they read it from the same variable: compose has one secret per name.
 func (k *knobs) buildSecrets(v string) error {

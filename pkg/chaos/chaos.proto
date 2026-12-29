@@ -221,22 +221,24 @@ enum Status {
   STATUS_SKIP = 2;
 }
 
-// RigSpec is a generic description of the infrastructure a scenario needs in its
-// rig: a list of opaque component names, tuning knobs, and per-component env
-// overrides. The host never interprets it: it hands it to the environment
-// provider, which maps component names onto whatever it deploys. A provider that
-// only attaches to an existing environment ignores it.
-message RigSpec {
+// Stack is a generic description of the environment a scenario needs: a list
+// of opaque component names, tuning knobs, and per-component env overrides.
+// The host renders it into a stack (stack-spec's model) and brings that up; an
+// attached run ignores it.
+//
+// It was called RigSpec until v0.14.0. Only the name changed: every field
+// number is the same, so a plugin built against RigSpec decodes unchanged.
+message Stack {
   repeated string components = 1;
   map<string, string> knobs = 2;
   // env_overrides[component].env are environment variables applied to that
-  // component when the rig provisions it — how a scenario "sets the stage" (e.g.
-  // a feature flag for an on/off A/B). An entry for a component
-  // not in `components` is ignored.
+  // component when the stack is brought up: how a scenario "sets the stage"
+  // (e.g. a feature flag for an on/off A/B). An entry for a component not in
+  // `components` is ignored.
   map<string, EnvOverride> env_overrides = 3;
 }
 
-// EnvOverride is the env-var bag applied to one rig component (proto3 map values
+// EnvOverride is the env-var bag applied to one stack component (proto3 map values
 // cannot themselves be maps, so the per-component env is wrapped in a message).
 message EnvOverride {
   map<string, string> env = 1;
@@ -251,14 +253,15 @@ message ScenarioInfo {
   // DEPRECATED: enum form, still emitted by older SDKs/bridges; the host maps
   // values onto the canonical strings. New SDKs fill required_caps.
   repeated Capability required = 3;
-  RigSpec rig = 4;
+  // Field 4 was `RigSpec rig` until v0.14.0: same number, same encoding.
+  Stack stack = 4;
   // Free-form capability strings this scenario requires (core-reserved names
   // like "infra-fault"/"chaos-mesh", or extension-minted like "kv-probe").
   repeated string required_caps = 5;
-  // Declarative alternative to rig: environment files (a stack file, a compose
-  // file, ...) passed to the provider as-is. The host never reads them; relative
+  // Declarative alternative to stack: environment files (a stack file, a
+  // compose file, ...) passed to the provider as-is. The host never reads them; relative
   // paths are resolved against the run's working directory before they are
-  // sent. When set, providers ignore rig.
+  // sent. When set, providers ignore stack.
   repeated string stack_files = 6;
 }
 
@@ -497,7 +500,7 @@ message ChaosMeshHandle {
 // Kubernetes, from that descriptor alone. A provider never sees a scenario.
 service Environment {
   rpc DescribeProvider(Empty) returns (ProviderInfo);
-  // Provision stands up the environment a scenario declared (its RigSpec or
+  // Provision stands up the environment a scenario declared (its Stack or
   // its environment files) and streams progress. The stream's last event is
   // `ready`, carrying the descriptor; a stream that ends without one failed.
   rpc Provision(ProvisionRequest) returns (stream ProvisionEvent);
@@ -526,7 +529,7 @@ message ProvisionRequest {
   // Unique per run. A provider names what it creates after it, so two runs
   // never share a namespace and Teardown knows exactly what is its own.
   string run_id = 1;
-  RigSpec rig = 2;
+  Stack stack = 2;
   // ScenarioInfo.stack_files, resolved to absolute paths.
   repeated string environment_files = 3;
   string work_dir = 4;
