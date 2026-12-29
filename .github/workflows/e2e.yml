@@ -160,9 +160,21 @@ jobs:
           k -n shop create deployment api --image=nginx:1.27-alpine --port=80
           k -n shop rollout status deployment/api --timeout=2m
           before="$(k get ns,deploy,svc,crd -A -o name | sort | sha256sum)"
+          # A descriptor, not flags: nginx serves /, and flags alone poll /ready.
+          cat > shop.yaml <<EOF
+          kubeconfig: $RUNNER_TEMP/kept.kubeconfig
+          kubeContext: kind-$KEPT_CLUSTER
+          namespace: shop
+          components:
+            api:
+              selector: {app: api}
+              httpPort: 80
+              readyPath: /
+              workloadKind: Deployment
+              workloadName: api
+          EOF
           chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -s HardKillRecovery --set component=api \
-            -attach -kubeconfig "$RUNNER_TEMP/kept.kubeconfig" -context "kind-$KEPT_CLUSTER" -namespace shop \
-            -component api=app=api -port api=80 -workload api=Deployment/api | tee attach.txt
+            -attach -environment shop.yaml | tee attach.txt
           grep -E '^PASS +HardKillRecovery' attach.txt
           k -n shop rollout status deployment/api --timeout=2m
           test "$before" = "$(k get ns,deploy,svc,crd -A -o name | sort | sha256sum)"
