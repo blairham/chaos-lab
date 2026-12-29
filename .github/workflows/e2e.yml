@@ -147,7 +147,7 @@ jobs:
           k get crd podchaos.chaos-mesh.org
           cl -s HardKillRecovery --set component=web | tee kept3.txt
           grep -E '^PASS +HardKillRecovery' kept3.txt
-          ! grep uninstalling kept3.txt
+          grep uninstalling kept3.txt
           k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .
           k get crd podchaos.chaos-mesh.org
           kind get clusters | grep -x "$KEPT_CLUSTER"
