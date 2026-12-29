@@ -102,6 +102,20 @@ scenario gets the same environment on every backend. An unknown knob or a malfor
 
 `stateful_replicas` and `publish_not_ready` are refused with what to do instead.
 
+[`sdk/go/stackrender`](https://pkg.go.dev/github.com/blairham/chaos-lab/sdk/go/stackrender) renders
+the same knobs into a [stack-spec](https://github.com/blairham/stack-spec) stack, with the same
+meaning, except for what that model cannot say yet, which it refuses:
+
+| Refused by `stackrender` | Why |
+| --- | --- |
+| `build_secrets` | the model has no build secrets ([stack-spec#48](https://github.com/blairham/stack-spec/issues/48)) |
+| `tls` with `readiness_http_path` | the model's HTTP probe has no scheme ([stack-spec#49](https://github.com/blairham/stack-spec/issues/49)); `tls` alone is fine |
+| `restart` other than `always` | the model has no one-shot services ([stack-spec#50](https://github.com/blairham/stack-spec/issues/50)) |
+
+Build contexts and host paths must lie under the base directory, the stack's root, as the model holds
+them relative to it. With a stack file instead of knobs, only environment overrides apply; a knob
+beside a stack file is an error.
+
 ## In other languages
 
 Scenarios in other languages run through `chaos-lab-exec-scenario`, which fronts any process that
