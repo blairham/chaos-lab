@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/blairham/chaos-lab/compare/v0.13.0...v0.14.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* environments from backends.yaml through the cluster-providers runtime ([#120](https://github.com/blairham/chaos-lab/issues/120))
+* rename RigSpec to Stack, and pin the shared wire with a golden test ([#116](https://github.com/blairham/chaos-lab/issues/116))
+
+### Added
+
+* environments from backends.yaml through the cluster-providers runtime ([#120](https://github.com/blairham/chaos-lab/issues/120)) ([c60afb0](https://github.com/blairham/chaos-lab/commit/c60afb06c0af5bba16f4642adf4a32477a0b5a60))
+* rename RigSpec to Stack, and pin the shared wire with a golden test ([#116](https://github.com/blairham/chaos-lab/issues/116)) ([f2c6f05](https://github.com/blairham/chaos-lab/commit/f2c6f05697620a45e48050ded89e8390d1b14f51))
+* **sdk:** stackrender renders a scenario's Stack into a stack-spec stack ([#117](https://github.com/blairham/chaos-lab/issues/117)) ([bde3320](https://github.com/blairham/chaos-lab/commit/bde3320623be8478c4d5aa2f15973724efae22a4)), closes [#114](https://github.com/blairham/chaos-lab/issues/114)
+
 ## [0.13.0](https://github.com/blairham/chaos-lab/compare/v0.12.0...v0.13.0) (2026-12-23)
 
 
