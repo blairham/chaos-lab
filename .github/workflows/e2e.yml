@@ -1,0 +1,184 @@
+name: E2E
+
+# What a user does, end to end, against what is actually published: the
+# cluster providers, add-ons and engine come from ghcr, signature-checked and
+# pinned by `chaos-lab init`, and every cluster a run makes it also removes.
+#
+# - Provision: HardKillRecovery and NetworkPartitionRecovery on a kind cluster
+#   the run creates, with the chaosmesh and prometheus add-ons and the
+#   k8s-rigging engine; the cluster is gone afterwards.
+# - A cluster that is already there (named through the existing provider):
+#   it is never deleted, an add-on the run installed is uninstalled, and one
+#   that was there before the run is left alone.
+# - Attach: a run against a Deployment made by hand changes nothing.
+#
+# Every step ends by checking nothing is left behind, and the job checks that
+# a sentinel ~/.kube/config is byte-for-byte unchanged. A required check.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-kubernetes:
+    name: E2E (kubernetes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUN_CLUSTER: chaos-lab-e2e
+      KEPT_CLUSTER: chaos-lab-e2e-kept
+    steps:
+      - name: Keep chaos-lab's config, plugins, history and caches in scratch directories
+        run: |
+          {
+            echo "XDG_CONFIG_HOME=$RUNNER_TEMP/config"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/cache"
+            echo "XDG_STATE_HOME=$RUNNER_TEMP/state"
+          } >> "$GITHUB_ENV"
+      - name: Write a sentinel ~/.kube/config and record its hash
+        run: |
+          set -eux
+          mkdir -p ~/.kube
+          printf 'apiVersion: v1\nkind: Config\nclusters:\n- name: sentinel\n  cluster: {server: "https://127.0.0.1:1"}\ncontexts:\n- name: sentinel\n  context: {cluster: sentinel, user: sentinel}\ncurrent-context: sentinel\nusers:\n- name: sentinel\n  user: {}\n' > ~/.kube/config
+          sha256sum ~/.kube/config | tee "$RUNNER_TEMP/kubeconfig.before"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+      - name: Build chaos-lab and the example scenarios
+        run: |
+          make build examples
+          echo "$GITHUB_WORKSPACE/build" >> "$GITHUB_PATH"
+          go build -o "$RUNNER_TEMP/bin/kind" sigs.k8s.io/kind
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Write the project
+        run: |
+          set -eux
+          mkdir "$RUNNER_TEMP/e2e"
+          cd "$RUNNER_TEMP/e2e"
+          cat > backends.yaml <<EOF
+          default: run
+          defaults:
+            addons:
+              - name: chaosmesh
+              - name: prometheus
+          backends:
+            # A kind cluster the run creates and deletes.
+            run:
+              cluster: {provider: kind}
+              blocks: {chaos-lab: {cluster: $RUN_CLUSTER}}
+            # A cluster made outside chaos-lab, named by its context.
+            kept:
+              cluster:
+                provider: existing
+                options: {kubeconfig: $RUNNER_TEMP/kept.kubeconfig}
+              addons:
+                - name: prometheus
+                  enabled: false
+              blocks: {chaos-lab: {cluster: kind-$KEPT_CLUSTER}}
+          EOF
+          # web answers / through api, so cutting web off from api shows.
+          cat > stack.yaml <<'EOF'
+          name: e2e
+          services:
+            api:
+              image: nginx:1.27-alpine
+              ports: [{name: http, container: 80}]
+              readiness: {http: {port: http, path: /}, interval: 2s, retries: 30}
+            web:
+              image: nginx:1.27-alpine
+              command: [sh, -c, "printf 'server { listen 80; location / { proxy_pass http://api; proxy_connect_timeout 2s; proxy_read_timeout 2s; } }' > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+              ports: [{name: http, container: 80}]
+              readiness: {http: {port: http, path: /}, interval: 2s, retries: 30}
+          EOF
+      - name: init pins the plugins from ghcr, each with its verified signer
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          # CI freezes chaos-lab.lock, and this project has none yet.
+          env -u CI chaos-lab init
+          for p in cluster/addon/chaosmesh cluster/addon/prometheus stack/engine/k8s-rigging; do
+            grep -A8 "ghcr.io/blairham/$p:" chaos-lab.lock | grep -E 'identity: https://github.com/blairham/[a-z0-9-]+/.github/workflows/publish-plugin.yml@refs/tags/plugins/'
+          done
+      - name: Provision a kind cluster, run, and leave nothing behind
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          cl() { chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -backend run -stack stack.yaml -fail-on-skip "$@"; }
+          ! kind get clusters | grep -x "$RUN_CLUSTER"
+          cl -s HardKillRecovery --set component=web | tee hardkill.txt
+          grep -E '^PASS +HardKillRecovery' hardkill.txt
+          ! kind get clusters | grep -x "$RUN_CLUSTER"
+          cl -s NetworkPartitionRecovery --set component=web --set dependency=api | tee partition.txt
+          grep -E '^PASS +NetworkPartitionRecovery' partition.txt
+          # The cluster this run created is deleted with everything in it.
+          ! kind get clusters | grep -x "$RUN_CLUSTER"
+          test -z "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$RUN_CLUSTER")"
+      - name: On a cluster that was already there, remove only what the run installed
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          kind create cluster --name "$KEPT_CLUSTER" --kubeconfig "$RUNNER_TEMP/kept.kubeconfig" --wait 2m
+          k() { kubectl --kubeconfig "$RUNNER_TEMP/kept.kubeconfig" "$@"; }
+          cl() { chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -backend kept -stack stack.yaml -fail-on-skip "$@"; }
+          # 1. The run installs chaosmesh, and uninstalls it after; the cluster stays.
+          cl -s HardKillRecovery --set component=web | tee kept1.txt
+          grep -E '^PASS +HardKillRecovery' kept1.txt
+          grep 'uninstalling chaosmesh, which this run installed' kept1.txt
+          kind get clusters | grep -x "$KEPT_CLUSTER"
+          ! k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .
+          # 2. chaosmesh installed before the run (a kept run leaves it) is left alone.
+          cl -s HardKillRecovery --set component=web -keep | tee kept2.txt
+          grep -E '^PASS +HardKillRecovery' kept2.txt
+          k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .
+          k get crd podchaos.chaos-mesh.org
+          cl -s HardKillRecovery --set component=web | tee kept3.txt
+          grep -E '^PASS +HardKillRecovery' kept3.txt
+          ! grep uninstalling kept3.txt
+          k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .
+          k get crd podchaos.chaos-mesh.org
+          kind get clusters | grep -x "$KEPT_CLUSTER"
+      - name: Attach to a Deployment made by hand, and change nothing
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          k() { kubectl --kubeconfig "$RUNNER_TEMP/kept.kubeconfig" "$@"; }
+          k create namespace shop
+          k -n shop create deployment api --image=nginx:1.27-alpine --port=80
+          k -n shop rollout status deployment/api --timeout=2m
+          before="$(k get ns,deploy,svc,crd -A -o name | sort | sha256sum)"
+          chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -s HardKillRecovery --set component=api \
+            -attach -kubeconfig "$RUNNER_TEMP/kept.kubeconfig" -context "kind-$KEPT_CLUSTER" -namespace shop \
+            -component api=app=api -port api=80 -workload api=Deployment/api | tee attach.txt
+          grep -E '^PASS +HardKillRecovery' attach.txt
+          k -n shop rollout status deployment/api --timeout=2m
+          test "$before" = "$(k get ns,deploy,svc,crd -A -o name | sort | sha256sum)"
+      - name: The history has every run, on its backend
+        run: |
+          set -eux
+          chaos-lab history | tee history.txt
+          test "$(grep -c 'PASS' history.txt)" -ge 6
+      - name: Nothing chaos-lab started is left, and ~/.kube/config is unchanged
+        if: always()
+        run: |
+          set -eux
+          ! pgrep -fl -- "$GITHUB_WORKSPACE/build/chaos-lab|$GITHUB_WORKSPACE/bin/plugins/|$XDG_DATA_HOME/plugin-registry/"
+          sha256sum -c "$RUNNER_TEMP/kubeconfig.before"
+      - name: Delete the clusters
+        if: always()
+        run: |
+          kind delete cluster --name "$KEPT_CLUSTER" --kubeconfig "$RUNNER_TEMP/kept.kubeconfig" || true
+          kind delete cluster --name "$RUN_CLUSTER" || true
