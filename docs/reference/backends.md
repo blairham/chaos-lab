@@ -26,15 +26,18 @@ backends:
     blocks: {chaos-lab: {cluster: chaos-lab}}
   container:
     cluster: {provider: k3s}
+    addons:
+      - {name: chaosmesh, options: {socketPath: /run/k3s/containerd/containerd.sock}}
   shared:
     cluster:
       provider: existing
       options: {kubeconfig: /home/me/.kube/config}
     vcluster: true
     addons:
-      - {name: prometheus, enabled: false}
+      - {name: chaosmesh, options: {placement: cluster}}
+      - {name: prometheus, options: {relay: true}}
     blocks:
-      chaos-lab: {cluster: chaos-lab-run, host: dev, prometheus: monitoring/prometheus:80}
+      chaos-lab: {cluster: chaos-lab-run, host: dev}
 ```
 
 The keys are stack-spec's ([its reference](https://github.com/blairham/stack-spec/blob/main/docs/reference/backends.md)):
@@ -54,6 +57,18 @@ Plugins come from `ghcr.io/blairham`, signed keyless and pinned in `chaos-lab.lo
 [Configuration](config.md#plugins-and-the-lock)). A backend may also list more plugins under the
 file's `plugins:` key.
 
+### Add-ons on k3s and under a vcluster
+
+Two backends need an add-on option to give chaos-lab what it can use:
+
+- **k3s** runs its own containerd at `/run/k3s/containerd/containerd.sock`. Give `chaosmesh` that
+  `socketPath`, or its faults are never injected.
+- **Under `vcluster: true`** both add-ons install on the host by default, where the nodes are, and
+  chaos-lab, which sees only the vcluster, finds neither. Set `chaosmesh`'s `placement: cluster` to
+  install Chaos Mesh in the vcluster, and `prometheus`'s `relay: true` to keep Prometheus on the host
+  behind a relay in the vcluster, which is the endpoint chaos-lab reads. A run that finds an add-on
+  already on the host leaves it there.
+
 A `docker` backend is refused for now: its sessions are docker sessions, and chaos-lab has no docker
 Target yet ([#112](https://github.com/blairham/chaos-lab/issues/112)).
 
@@ -65,7 +80,7 @@ Target yet ([#112](https://github.com/blairham/chaos-lab/issues/112)).
 | --- | --- |
 | `cluster` | the name of the cluster the run makes or finds (the vcluster, under `vcluster: true`); default `chaos-lab` |
 | `host` | the host cluster's name under `vcluster: true`; for `existing`, its kubeconfig context |
-| `prometheus` | a Prometheus the cluster's owner runs, as `<namespace>/<service>:<port>` or a URL, used in place of the `prometheus` add-on's |
+| `prometheus` | a Prometheus the cluster's owner runs, as `<namespace>/<service>:<port>` in the cluster the run uses (the vcluster, under `vcluster: true`) or a URL this machine reaches, used in place of the `prometheus` add-on's; it counts as offering `container-usage` |
 
 ## Choosing and overriding
 

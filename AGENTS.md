@@ -147,8 +147,8 @@ A run:
 1. Finds the scenario across the loaded `*-scenario` plugins.
 2. **Gates before provisioning**: a required capability that neither the Target's built-ins
    (`kubetarget.BuiltinCaps`), the extensions, nor the backend's add-ons
-   (`environment.AddonCapabilities`: `chaosmesh` → `chaos-mesh`, `prometheus` → `container-usage`)
-   can offer is a SKIP, and nothing is stood up.
+   (`environment.AddonCapabilities`: `chaosmesh` → `chaos-mesh`, `prometheus` → `container-usage`;
+   the block's `prometheus` also offers `container-usage`) can offer is a SKIP, and nothing is stood up.
 3. Gets an `EnvironmentDescriptor`: `Provision` (Teardown armed first, so a failed or interrupted
    provision is still torn down, on a context detached from the run's), or `Attach`.
 4. Builds the kube Target from the descriptor, wraps it with extension routing.
@@ -173,7 +173,13 @@ cluster-providers and stack-spec. **The host never sees a backend**: it gets a `
   and `stack/engine/k8s-rigging`, plus whatever `backends.yaml` lists under `plugins:`.
 - **The chaos-lab block.** `blocks.chaos-lab` (`Block`): `cluster` (the cluster's name, default
   `chaos-lab`; the vcluster's under `vcluster: true`), `host` (the host cluster's name; for `existing`,
-  its context), `prometheus` (an owner's Prometheus, in place of the add-on's endpoint).
+  its context), `prometheus` (an owner's Prometheus, in place of the add-on's endpoint, reached in the
+  cluster the run uses).
+- **Add-ons under a vcluster.** cluster-providers installs `chaosmesh` and `prometheus` on the host of a
+  layered cluster by default, where chaos-lab (which sees only the vcluster) finds neither. A vcluster
+  backend sets `chaosmesh`'s `placement: cluster` and `prometheus`'s `relay: true` (a relay Service in
+  the vcluster forwarding to the host's server), as `test/parity/backends.yaml` does. On k3s,
+  `chaosmesh` needs `socketPath: /run/k3s/containerd/containerd.sock`.
 - **Docker sessions are refused** at `NewProvider` (`ErrDockerSession`, naming #112) until a docker
   Target exists.
 - **Provision** renders the stack (`-stack` files, loaded and validated against the work dir, with

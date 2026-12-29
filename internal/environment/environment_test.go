@@ -98,6 +98,18 @@ func TestInfoPromisesTheAddonsCapabilities(t *testing.T) {
 	if q, _ := NewProvider(nil, &backends.Resolved{Provider: res.Provider}); q.block.Cluster != DefaultCluster {
 		t.Fatalf("no block: cluster %q, want %q", q.block.Cluster, DefaultCluster)
 	}
+	// An owner's Prometheus, named in the block, offers container usage
+	// with no prometheus add-on.
+	owned, err := NewProvider(nil, &backends.Resolved{
+		Provider: res.Provider,
+		Blocks:   map[string]any{BlockName: &Block{Prometheus: "monitoring/prometheus:80"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := owned.Info(t.Context()); !reflect.DeepEqual(info.Capabilities, []string{chaos.CapContainerUsage}) {
+		t.Fatalf("a block's Prometheus: capabilities %v, want container-usage", info.Capabilities)
+	}
 }
 
 func TestMissingPluginsAreTheDefaultsAResolutionLacked(t *testing.T) {

@@ -91,11 +91,14 @@ const (
 var DefaultPlugins = map[string]string{
 	providerType + "k3s":       zeroDotZero,
 	providerType + "eks":       zeroDotZero,
-	providerType + "vcluster":  ">= 0.1.0, < 0.2.0",
-	addonType + "chaosmesh":    zeroDotZero,
-	addonType + "prometheus":   zeroDotZero,
-	engineType + DefaultEngine: ">= 0.1.0, < 0.2.0",
+	providerType + "vcluster":  zeroDotOne,
+	addonType + "chaosmesh":    zeroDotOne, // placement
+	addonType + "prometheus":   zeroDotOne, // relay
+	engineType + DefaultEngine: zeroDotOne,
 }
+
+// zeroDotOne is any 0.1.x release.
+const zeroDotOne = ">= 0.1.0, < 0.2.0"
 
 // zeroDotZero is any 0.0.x release: a 0.x minor may break its options.
 const zeroDotZero = ">= 0.0.0, < 0.1.0"

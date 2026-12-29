@@ -23,7 +23,8 @@ Nothing is translated for you. An old config or flag is an error that says what 
 | the provider's `file` option (a compose file) | `-stack <file>`, a stack-spec `stack.yaml` |
 | the provider's `http-port.<svc>`, `ready-path.<svc>` | the service's `readiness: {http: {port, path}}` in the stack file |
 | Chaos Mesh and Prometheus installed by the provider on kind | `addons: [{name: chaosmesh}, {name: prometheus}]` on the backend |
-| a vcluster per run (kind-compose) | `vcluster: true` on the backend |
+| a vcluster per run (kind-compose), with Chaos Mesh inside it and Prometheus on the host behind a relay | `vcluster: true` on the backend, with `chaosmesh`'s `placement: cluster` and `prometheus`'s `relay: true` |
+| Chaos Mesh on k3s (k3s-provider) | `chaosmesh`'s `socketPath: /run/k3s/containerd/containerd.sock` |
 | `chaos-lab modes`, `chaos-lab providers describe` | gone; `chaos-lab providers list` shows the pinned plugins |
 | `sdk/go/provider`, `sdk/go/rig` | gone; a declared `Stack` is rendered by `sdk/go/stackrender` |
 | the `Environment` gRPC service | removed from `chaos.proto`; its message names are retired and never reused |

@@ -21,23 +21,30 @@ backends:
   local:
     cluster: {provider: kind}
     blocks: {chaos-lab: {cluster: chaos-lab}}
-  # A k3s cluster in one container.
+  # A k3s cluster in one container. k3s runs its own containerd, so Chaos
+  # Mesh's daemon is pointed at its socket.
   container:
     cluster: {provider: k3s}
+    addons:
+      - name: chaosmesh
+        options: {socketPath: /run/k3s/containerd/containerd.sock}
     blocks: {chaos-lab: {cluster: chaos-lab-k3s}}
   # A cluster someone else runs, by its kubeconfig context. Nothing in it is
   # ever deleted; each run's stack gets a vcluster of its own, which the run
-  # creates and deletes.
+  # creates and deletes. Chaos Mesh goes in the vcluster, where chaos-lab sees
+  # it; Prometheus runs on the host, where the kubelets are, behind a relay in
+  # the vcluster. On the host, a run removes only the add-ons it installed.
   shared:
     cluster:
       provider: existing
       options: {kubeconfig: /home/me/.kube/config}
     vcluster: true
     addons:
+      - name: chaosmesh
+        options: {placement: cluster}
       - name: prometheus
-        enabled: false    # the cluster's owner runs one
+        options: {relay: true}
     blocks:
       chaos-lab:
         cluster: chaos-lab-run
         host: dev
-        prometheus: monitoring/prometheus:80

@@ -118,16 +118,22 @@ func (p *Provider) setSink(s host.Sink) func() {
 // Label is the backend as the run record names it.
 func (p *Provider) Label() string { return p.label }
 
-// Info names the backend's provider, and the capabilities its add-ons can
-// give an environment.
+// Info names the backend's provider, and the capabilities its add-ons, or
+// a Prometheus its block names, can give an environment.
 func (p *Provider) Info(context.Context) (*host.ProviderInfo, error) {
 	var caps []string
-	for _, a := range p.resolved.Addons {
-		for _, c := range AddonCapabilities[a.Name] {
+	add := func(cs ...string) {
+		for _, c := range cs {
 			if !slices.Contains(caps, c) {
 				caps = append(caps, c)
 			}
 		}
+	}
+	for _, a := range p.resolved.Addons {
+		add(AddonCapabilities[a.Name]...)
+	}
+	if p.block.Prometheus != "" {
+		add(chaos.CapContainerUsage)
 	}
 	return &host.ProviderInfo{
 		Name:         p.resolved.Provider.Value,

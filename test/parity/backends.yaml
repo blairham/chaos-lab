@@ -6,27 +6,36 @@ defaults:
     - name: chaosmesh
     - name: prometheus
 backends:
-  # A k3s cluster in a container, made and deleted by the run.
+  # A k3s cluster in a container, made and deleted by the run. k3s runs its
+  # own containerd, so Chaos Mesh's daemon is pointed at its socket.
   container:
     cluster: {provider: k3s}
+    addons:
+      - name: chaosmesh
+        options: {socketPath: /run/k3s/containerd/containerd.sock}
     blocks: {chaos-lab: {cluster: parity-container}}
   # A vcluster per run on a kind cluster, both made and deleted by the run.
+  # Chaos Mesh goes in the vcluster, where chaos-lab can see it; Prometheus
+  # stays on the host, where the kubelets are, behind a relay in the vcluster.
   local:
     cluster: {provider: kind}
     vcluster: true
+    addons:
+      - name: chaosmesh
+        options: {placement: cluster}
+      - name: prometheus
+        options: {relay: true}
     blocks: {chaos-lab: {cluster: parity-local, host: parity-local-host}}
   # A vcluster per run on a cluster that exists already (remote.sh stands in
   # for its owner), named by its context; run.sh gives the kubeconfig. The run
-  # makes and deletes the vcluster and never deletes the cluster. Its
-  # Prometheus is its owner's, so it is named here rather than installed.
+  # makes and deletes the vcluster and never deletes the cluster; on the host
+  # it removes only the add-ons it installed.
   remote:
     cluster: {provider: existing}
     vcluster: true
     addons:
+      - name: chaosmesh
+        options: {placement: cluster}
       - name: prometheus
-        enabled: false
-    blocks:
-      chaos-lab:
-        cluster: parity-remote
-        host: kind-parity-remote
-        prometheus: monitoring/prometheus:80
+        options: {relay: true}
+    blocks: {chaos-lab: {cluster: parity-remote, host: kind-parity-remote}}
