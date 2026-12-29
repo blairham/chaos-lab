@@ -239,9 +239,14 @@ func Resolve(ctx context.Context, rt *Runtime, dir string, f Flags, env []string
 	if err != nil {
 		return nil, err
 	}
-	var plugins []string
+	// The default engine is always registered: a backend that names no
+	// engine gets it, as the only one stack-spec knows, and one that names
+	// another engine still resolves that one by name.
+	plugins := []string{engineType + DefaultEngine}
 	for a := range FilePlugins(project, user) {
-		plugins = append(plugins, a)
+		if !slices.Contains(plugins, a) {
+			plugins = append(plugins, a)
+		}
 	}
 	slices.Sort(plugins)
 	in := backends.Input{
@@ -254,8 +259,8 @@ func Resolve(ctx context.Context, rt *Runtime, dir string, f Flags, env []string
 	}
 	res, reg, err := resolve(ctx, rt, in, plugins)
 	if err == nil && res.Engine.Value == "" {
-		// No layer named an engine: the default deploys the stack. It goes
-		// in as the flag would, so its options are decoded like any other.
+		// A backend's plugins: brought in a second engine and no layer
+		// chose: the default deploys the stack, as the flag would choose it.
 		in.Flags.Engine = DefaultEngine
 		res, reg, err = resolve(ctx, rt, in, plugins)
 	}
