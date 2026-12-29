@@ -62,6 +62,12 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 - `sdk/go/rig/` — renders the environment a scenario declares (a `Stack`) into a docker-compose
   project. The only place knobs get their meaning: every provider that runs compose renders through
   it, so backends cannot drift. Unknown knobs and malformed values are errors.
+- `sdk/go/stackrender/` — renders the same `Stack` into a stack-spec `*stack.Stack`
+  (`github.com/blairham/stack-spec`), with the knobs' meaning `rig` gives them, plus a `Component`
+  per service for what the model cannot say (ready path, HTTP port, TLS, Kafka broker). `Overlay`
+  applies env overrides onto a loaded stack file. Refuses what the model cannot say yet:
+  `build_secrets` (stack-spec#48), `tls` with `readiness_http_path` (#49), and `restart` other than
+  `always` (#50). Paths are rendered relative to `BaseDir`, the stack's root.
 - `internal/host/` — plugin discovery, the per-run Target socket, extension routing, the provider
   client, and the runner. Every plugin is launched through plugin-registry's shared host
   (`github.com/blairham/plugin-registry/launch`, wired in `launch.go`) as one of the three protocol
