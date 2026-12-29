@@ -31,7 +31,7 @@ func main() { scenario.Serve(hardKill{}) }
 ```
 
 `Required` lists the capabilities the scenario needs. A run whose environment cannot offer one is a
-SKIP, decided before anything is provisioned when the provider's promise already rules it out.
+SKIP, decided before anything is provisioned when the backend's add-ons already rule it out.
 `t.Param` reads what `--set key=value` passed; `t.Step` reports progress; `t.Pass`, `t.Fail` and
 `t.Skip` are the verdicts.
 
@@ -65,10 +65,11 @@ builds them into `bin/plugins/`.
 
 ## Declaring the environment
 
-A scenario can declare its whole environment instead of naming a compose file: implement `Rig()` with
-components, knobs and environment overrides, and a provider that runs compose renders it through
-[`sdk/go/rig`](https://pkg.go.dev/github.com/blairham/chaos-lab/sdk/go/rig) (see
-[`examples/scenarios/go/declared`](../../examples/scenarios/go/declared/main.go)):
+A scenario can declare its whole environment instead of relying on a `-stack` file: implement
+`Rig()` with components, knobs and environment overrides.
+[`sdk/go/stackrender`](https://pkg.go.dev/github.com/blairham/chaos-lab/sdk/go/stackrender) renders
+it into a [stack-spec](https://github.com/blairham/stack-spec) stack, and the backend's engine
+deploys that stack (see [`examples/scenarios/go/declared`](../../examples/scenarios/go/declared/main.go)):
 
 ```go
 func (s myScenario) Rig() *scenario.Stack {
@@ -80,15 +81,15 @@ func (s myScenario) Rig() *scenario.Stack {
 }
 ```
 
-Knobs are named `<component>.<knob>`. `rig` is the only place they get their meaning, so the same
+Knobs are named `<component>.<knob>`. `stackrender` is the only place they get their meaning, so the same
 scenario gets the same environment on every backend. An unknown knob or a malformed value is an error.
 
 | Knob | Meaning |
 | --- | --- |
 | `image`, `build`, `dockerfile`, `build_args` | what to run: an image, or a build context (one of `image` and `build` is required) |
-| `build_secrets` | `id=ENV_VAR,...`: secrets the build mounts, each read from that variable; only the name is rendered, never the value |
+| `build_secrets` | `id=ENV_VAR,...`: secrets the build mounts; refused for now (below) |
 | `entrypoint`, `command` | a JSON array (exec form), or a shell command line |
-| `restart` | a compose restart policy; `always` when unset, so a killed container comes back; `no` makes a one-shot |
+| `restart` | `always` (the default), so a killed container comes back; other policies are refused for now (below) |
 | `replicas` | how many containers |
 | `depends_on` | `other[:condition],...`, with compose's conditions |
 | `healthcheck` | compose's healthcheck as JSON |
@@ -102,9 +103,8 @@ scenario gets the same environment on every backend. An unknown knob or a malfor
 
 `stateful_replicas` and `publish_not_ready` are refused with what to do instead.
 
-[`sdk/go/stackrender`](https://pkg.go.dev/github.com/blairham/chaos-lab/sdk/go/stackrender) renders
-the same knobs into a [stack-spec](https://github.com/blairham/stack-spec) stack, with the same
-meaning, except for what that model cannot say yet, which it refuses:
+The stack model cannot say everything a knob can yet, and `stackrender` refuses those knobs with the
+issue that tracks each:
 
 | Refused by `stackrender` | Why |
 | --- | --- |

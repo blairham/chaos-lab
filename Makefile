@@ -58,7 +58,7 @@ test:
 # The kube Target against a real cluster: exec, WipePaths and the conformance
 # suite (internal/targettest), on a kind cluster of its own, created and deleted
 # here, with a small Prometheus, which ContainerUsage reads. IT_CHAOS_MESH=1
-# installs Chaos Mesh first (Helm; the version kind-compose-provider pins), for
+# installs Chaos Mesh first (Helm, at CHAOS_MESH_VERSION), for
 # the suite's Chaos Mesh mode. IT_VCLUSTER=1 runs the suite inside a vcluster on
 # that cluster (scripts/it-vcluster.sh), with Chaos Mesh inside it and the
 # host's Prometheus. CI runs the modes (integration.yml).

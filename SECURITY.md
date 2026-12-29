@@ -6,8 +6,13 @@
 
 - **It faults workloads.** A scenario can delete pods, scale controllers to zero, exec commands in
   containers and remove files inside them, in the namespaces an environment descriptor names.
-- **It runs plugins.** Every `*-scenario` and `*-extension` binary in the plugin dir, and the
-  `*-provider` a run names, is executed with your environment. Only put binaries you trust there.
+- **It runs plugins.** Every `*-scenario` and `*-extension` binary in the plugin dir is executed with
+  your environment; only put binaries you trust there. The cluster providers, add-ons and stack engine
+  a backend needs come from the registry, verified against their keyless signatures and pinned by
+  digest in `chaos-lab.lock`.
+- **It makes and removes clusters.** A backend run creates its cluster when missing and deletes it
+  afterwards only if that run created it; it uninstalls only the add-ons it installed. A cluster that
+  existed before a run is never deleted, and `-attach` changes nothing.
 - **It never picks a cluster for you.** Every run names its kube context explicitly; the current
   context is never a fallback, and a per-pod primitive checks that the pod belongs to the component
   before it acts.

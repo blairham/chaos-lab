@@ -16,7 +16,8 @@ read it differently. Deprecate by comment, add new fields, and regenerate with `
 ## 3. Never touch what a run did not name
 
 A run's kube context is always explicit, and a per-pod primitive checks the pod belongs to the
-component before acting. A provider tears down only what it created for that run id.
+component before acting. A run tears down only what it created: its stack, the add-ons it
+installed, and the cluster only when it made it.
 
 ## 4. Tests are deterministic
 
