@@ -20,25 +20,25 @@ type fakeProvider struct {
 	provisionErr   error
 	teardownErr    error
 	teardownCtxErr error
-	info           *chaos.ProviderInfo
+	info           *ProviderInfo
 	env            *chaos.EnvironmentDescriptor
 	onProvision    func()
 	teardownRunID  string
-	provisions     []*chaos.ProvisionRequest
+	provisions     []*ProvisionRequest
 	attaches       int
 	teardowns      int
 }
 
-func (p *fakeProvider) Info(context.Context) (*chaos.ProviderInfo, error) {
+func (p *fakeProvider) Info(context.Context) (*ProviderInfo, error) {
 	if p.info != nil {
 		return p.info, nil
 	}
-	return &chaos.ProviderInfo{Name: "fake", CanProvision: true, CanAttach: true}, nil
+	return &ProviderInfo{Name: "fake", CanProvision: true, CanAttach: true}, nil
 }
 
 func (p *fakeProvider) Provision(
 	_ context.Context,
-	req *chaos.ProvisionRequest,
+	req *ProvisionRequest,
 	_ Sink,
 ) (*chaos.EnvironmentDescriptor, error) {
 	p.provisions = append(p.provisions, req)
@@ -51,14 +51,14 @@ func (p *fakeProvider) Provision(
 	return p.descriptor(), nil
 }
 
-func (p *fakeProvider) Attach(context.Context, map[string]string) (*chaos.EnvironmentDescriptor, error) {
+func (p *fakeProvider) Attach(context.Context) (*chaos.EnvironmentDescriptor, error) {
 	p.attaches++
 	return p.descriptor(), nil
 }
 
-func (p *fakeProvider) Teardown(ctx context.Context, req *chaos.TeardownRequest, _ Sink) error {
+func (p *fakeProvider) Teardown(ctx context.Context, runID string, _ Sink) error {
 	p.teardowns++
-	p.teardownRunID = req.GetRunId()
+	p.teardownRunID = runID
 	p.teardownCtxErr = ctx.Err()
 	return p.teardownErr
 }

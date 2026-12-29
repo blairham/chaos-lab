@@ -5,11 +5,14 @@ Guidance for AI coding agents (Claude Code, Cursor, Copilot, Codex, OpenCode) wo
 
 ## Project Overview
 
-chaos-lab runs chaos and integration scenarios against environments that other tools stand up.
-Scenarios are plugins in any language; environments come from **providers** (kind-compose, or
-anything else that can deploy workloads to a cluster). chaos-lab itself owns neither: it gets a
-descriptor of the environment from the provider, implements every fault and observation primitive
-against plain Kubernetes, and runs the scenario.
+chaos-lab runs chaos and integration scenarios against Kubernetes environments. Scenarios are
+plugins in any language. Environments are **backends** in `backends.yaml`, resolved by
+[stack-spec](https://github.com/blairham/stack-spec)'s `backends` package and brought up by the
+[cluster-providers](https://github.com/blairham/cluster-providers) runtime (a cluster from a
+provider, a vcluster layer, add-ons), with the scenario's stack deployed by a stack-spec engine.
+chaos-lab contains no cluster code of its own. It builds a descriptor of the environment from what
+the engine reports, implements every fault and observation primitive against plain Kubernetes, runs
+the scenario, and removes only what the run created.
 
 Module `github.com/blairham/chaos-lab`, Go 1.27.
 
@@ -28,17 +31,16 @@ Module `github.com/blairham/chaos-lab`, Go 1.27.
 
 ```sh
 chaos-lab list
+chaos-lab init                 # pin the plugins the backends need (providers, add-ons, engine) in chaos-lab.lock
+chaos-lab run -s HardKillRecovery -stack stack.yaml --set component=web               # the default backend (kind)
+chaos-lab run -s HardKillRecovery -backend shared -backend-set cluster.kubeconfig=$HOME/.kube/ci
 chaos-lab run -s HardKillRecovery --set component=api \
   -attach -context kind-dev -namespace shop -component api=app=api -port api=8080
-chaos-lab run -s HardKillRecovery --set component=api -provider kind-compose
-chaos-lab run -s HardKillRecovery --set component=api -mode remote   # a mode from the config
-chaos-lab modes                # configured modes and whether each provider is found
-chaos-lab providers describe kind-compose   # also: chaos-lab providers kind-compose
-chaos-lab init                 # pin and fetch the providers requires.providers names, into chaos-lab.lock
-chaos-lab providers list       # required, locked, cached and dev-overridden providers
+chaos-lab run -s HardKillRecovery -backend local -attach -attach-name shop --set component=web
+chaos-lab providers list       # required, locked, cached and dev-overridden plugins
 chaos-lab history
 chaos-lab history -coverage   # latest status per scenario and backend; exits 2 if one was skipped everywhere
-chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
+chaos-lab history -coverage -by-mode   # the same, per backend name: the parity check
 ```
 
 ## Project Structure
@@ -46,50 +48,58 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 - `cmd/chaos-lab/` — `main`, one line.
 - `cmd/chaos-lab-exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, .NET) as a go-plugin
   plugin; the child speaks plain gRPC on a unix socket.
-- `command/` — the CLI: one type and file per command (`list`, `run`, `modes`, `providers`,
-  `history`, `version`), plus the plugin registry's shared commands (`registry.go`; see *Providers
-  from the registry*), on `hashicorp/cli` + `jessevdk/go-flags`. `config.go` reads the config file
-  (run modes, `requires.providers`, `mirrors`, `trust`). Single-dash long options are rewritten to
-  double-dash before parsing (`normalizeFlags`). `command_test.go` fails when an option is missing
-  from its command's help.
+- `command/` — the CLI: one type and file per command (`list`, `run`, `history`, `version`), plus the
+  plugin registry's shared commands (`registry.go`; see *Plugins from the registry*), on
+  `hashicorp/cli` + `jessevdk/go-flags`. `config.go` reads the config file (`mirrors`, `trust`) and
+  turns the keys removed in v0.14.0 (`modes`, `default-mode`, `requires`) into a migration error
+  with a `backends.yaml` written out. Single-dash long options are rewritten to double-dash before
+  parsing (`normalizeFlags`). `command_test.go` fails when an option is missing from its command's
+  help.
 - `pkg/chaos/` — **the contract**: `chaos.proto`, the generated stubs, and the go-plugin handshakes
-  for the three plugin kinds. Imports nothing else from this repo.
+  for the two plugin kinds (scenario, extension). Imports nothing else from this repo.
+  `wire_test.go` pins the shared wire (`testdata/shared-wire.golden`; see *The domain-free host*).
 - `sdk/go/scenario/` — Go SDK for scenario authors.
-- `sdk/go/provider/` — Go SDK for provider authors: implement `Provider`, call `Serve`.
 - `sdk/go/extension/` — `Serve` for an extension plugin.
 - `sdk/go/hostwatch/` — the parent watch every plugin runs (see *Plugin lifetime*); the serve helpers
   and the bridge start it.
-- `sdk/go/rig/` — renders the environment a scenario declares (a `Stack`) into a docker-compose
-  project. The only place knobs get their meaning: every provider that runs compose renders through
-  it, so backends cannot drift. Unknown knobs and malformed values are errors.
-- `sdk/go/stackrender/` — renders the same `Stack` into a stack-spec `*stack.Stack`
-  (`github.com/blairham/stack-spec`), with the knobs' meaning `rig` gives them, plus a `Component`
-  per service for what the model cannot say (ready path, HTTP port, TLS, Kafka broker). `Overlay`
-  applies env overrides onto a loaded stack file. Refuses what the model cannot say yet:
-  `build_secrets` (stack-spec#48), `tls` with `readiness_http_path` (#49), and `restart` other than
-  `always` (#50). Paths are rendered relative to `BaseDir`, the stack's root.
-- `internal/host/` — plugin discovery, the per-run Target socket, extension routing, the provider
-  client, and the runner. Every plugin is launched through plugin-registry's shared host
-  (`github.com/blairham/plugin-registry/launch`, wired in `launch.go`) as one of the three protocol
-  families `pkg/chaos` declares (`ScenarioFamily`, `ExtensionFamily`, `ProviderFamily`).
+- `sdk/go/stackrender/` — renders the environment a scenario declares (a `Stack`) into a stack-spec
+  `*stack.Stack` (`github.com/blairham/stack-spec`), plus a `Component` per service for what the
+  model cannot say (ready path, HTTP port, TLS, Kafka broker). The only place knobs get their
+  meaning. `Overlay` applies env overrides onto a loaded stack file. Refuses what the model cannot
+  say yet: `build_secrets` (stack-spec#48), `tls` with `readiness_http_path` (#49), and `restart`
+  other than `always` (#50). Paths are rendered relative to `BaseDir`, the stack's root.
+- `internal/environment/` — backends: `runtime.go` resolves one from `backends.yaml` (project over
+  user, then `-backend-set` and `CHAOS_LAB_SET` through `backends.Override`) against the compiled-in
+  providers (`kind`, `existing`, `docker`) and the default plugins, and builds the cluster-providers
+  runtime; `provider.go` is the host's environment (`Provision`, `Attach`, `Teardown`) on top of it;
+  `describe.go` builds the `EnvironmentDescriptor` from the session and the engine's `Endpoints` and
+  `Describe`; `plugins.go` is the runtime's plugin source, plugin-registry's host, opened lazily.
+- `internal/host/` — plugin discovery, the per-run Target socket, extension routing, and the runner.
+  `provider.go` is the environment interface the runner drives (`Info`, `Provision`, `Attach`,
+  `Teardown`), with `StaticProvider` for `-attach` from flags. Every plugin is launched through
+  plugin-registry's shared host (`github.com/blairham/plugin-registry/launch`, wired in `launch.go`)
+  as one of the two protocol families `pkg/chaos` declares (`ScenarioFamily`, `ExtensionFamily`).
 - `internal/targettest/` — the conformance suite every Target must pass: each primitive as behavior
   observed through the Target itself (ListPods' UIDs, restart counts and readiness, Exec's reply).
   **A Target advertises a capability only if the suite passes for it on that backend**; a new Target
   gets a fixture and a CI job before it is used.
 - `internal/kubetarget/` — the Target every run drives: Kubernetes primitives over client-go, built
   from an `EnvironmentDescriptor` alone.
-- `internal/runstore/` — `~/.chaos-lab/history.jsonl`. Each record carries the backend (provider name and
-  version, the Target's name and environment label, as far as the run got) and, for a SKIP, the missing
-  capabilities, the run's `mode` when it was started with one, and `plugins`, the lock's pins. Older records have only `target`;
-  new fields are `omitempty` and never renamed.
+- `internal/runstore/` — `~/.chaos-lab/history.jsonl`. Each record carries the backend (the
+  environment's name and version, the Target's name and environment label, as far as the run got),
+  for a SKIP the missing capabilities, `mode` (the backend's name), and `plugins`, the lock's pins.
+  Older records have only `target`; new fields are `omitempty` and never renamed.
 - `internal/logging/` — `--log-level` / `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin process.
 - `internal/hostdeath/` — tests only: SIGKILL a host (and a bridge) mid-run, and signal `chaos-lab`
-  mid-discovery, and check every plugin process is gone. `testdata/` holds the host, a provider and
-  Go and .NET scenarios.
+  mid-discovery, and check every plugin process is gone. `testdata/` holds the host and Go and .NET
+  scenarios.
 - `sdk/dotnet/ChaosLab.Sdk/` — .NET SDK for scenario authors (`IScenario`, `Target`,
   `BridgeHost`), served to the bridge over its unix socket; `ChaosLab.Sdk.Tests/` beside it.
 - `examples/scenarios/go/`, `examples/scenarios/dotnet/` — example scenarios.
-- `examples/chaos-lab.yaml` — an example config with three modes (`TestExampleConfigParses` keeps it valid).
+- `examples/chaos-lab.yaml`, `examples/backends.yaml` — an example config and backends file
+  (`TestExampleConfigParses`, `TestExampleBackendsDecode` keep them valid).
+- `test/parity/` — the parity check's backends, stack and scenario list (`parity.yml`).
+- `docs/migrating-from-providers.md` — the path from the provider plugins of v0.13 and earlier.
 
 ## Code Conventions
 
@@ -122,7 +132,11 @@ chaos-lab history -coverage -by-mode   # the same, per mode: the parity check
 ## Architecture
 
 ```
-chaos-lab (host) ──go-plugin──> *-provider     Environment: Provision / Attach / Teardown
+                 backends.yaml ──> stack-spec Resolve ──> cluster-providers runtime
+                                                            │ cluster (kind, existing, k3s, eks)
+                                                            │ + vcluster + add-ons (plugins)
+chaos-lab (host) ── in process ── internal/environment ─────┤
+                                                            └ stack engine (k8s-rigging plugin)
                  ──go-plugin──> *-scenario     Scenario: List / Describe / Run
                  ──go-plugin──> *-extension    Extension: named ops + capabilities
       ▲ serves Target on a per-run unix socket ──┘ (the scenario dials it)
@@ -132,8 +146,9 @@ A run:
 
 1. Finds the scenario across the loaded `*-scenario` plugins.
 2. **Gates before provisioning**: a required capability that neither the Target's built-ins
-   (`kubetarget.BuiltinCaps`), the extensions, nor the provider's promise
-   (`ProviderInfo.capability_names`) can offer is a SKIP, and nothing is stood up.
+   (`kubetarget.BuiltinCaps`), the extensions, nor the backend's add-ons
+   (`environment.AddonCapabilities`: `chaosmesh` → `chaos-mesh`, `prometheus` → `container-usage`;
+   the block's `prometheus` also offers `container-usage`) can offer is a SKIP, and nothing is stood up.
 3. Gets an `EnvironmentDescriptor`: `Provision` (Teardown armed first, so a failed or interrupted
    provision is still torn down, on a context detached from the run's), or `Attach`.
 4. Builds the kube Target from the descriptor, wraps it with extension routing.
@@ -141,109 +156,82 @@ A run:
    in step 2, so what the Target detects (`kubetarget.DetectedCaps`) is decided here.
 6. Serves Target on a socket in a `0700` dir, runs the scenario, collects the verdict.
 
-### The provider contract (how a provider plugs in)
+### Environments: backends through the runtime
 
-A provider is a binary named `<name>-provider` (from the registry or the plugin dir, never PATH) serving the
-`Environment` service. With `sdk/go/provider`:
+`internal/environment` is the only place a cluster is touched, and it does so only through
+cluster-providers and stack-spec. **The host never sees a backend**: it gets a `host.Provider`
+(`Info`, `Provision`, `Attach`, `Teardown`) and a descriptor.
 
-```go
-type Provider interface {
-	Info(ctx) (*Info, error)
-	Provision(ctx, *ProvisionRequest, Progress) (*Environment, error)
-	Attach(ctx, options map[string]string) (*Environment, error)
-	Teardown(ctx, *TeardownRequest, Progress) error
-}
-func main() { provider.Serve(myProvider{}) }
-```
+- **Resolving.** `backends.Resolve` over the project's `backends.yaml` (from `-work-dir`) and the
+  user's (`os.UserConfigDir()/chaos-lab/`), with `-backend`, `-cluster`, `-engine`, `-vcluster`,
+  `-addon` and `-no-addon` as the flags, then `backends.Override` with `CHAOS_LAB_SET`
+  (`;`-separated) under `-backend-set`. `--set` stays the scenario's parameters. With no engine
+  resolved, `k8s-rigging` is put in as the flag and resolution reruns. A name nothing registers is
+  `missingPlugins`: a default plugin the lock lacks, said as such.
+- **Plugins.** Compiled in: the `kind`, `existing` and `docker` providers. From the registry, at the
+  ranges in `DefaultPlugins`: `cluster/provider/{k3s,eks,vcluster}`, `cluster/addon/{chaosmesh,prometheus}`
+  and `stack/engine/k8s-rigging`, plus whatever `backends.yaml` lists under `plugins:`.
+- **The chaos-lab block.** `blocks.chaos-lab` (`Block`): `cluster` (the cluster's name, default
+  `chaos-lab`; the vcluster's under `vcluster: true`), `host` (the host cluster's name; for `existing`,
+  its context), `prometheus` (an owner's Prometheus, in place of the add-on's endpoint, reached in the
+  cluster the run uses).
+- **Add-ons under a vcluster.** cluster-providers installs `chaosmesh` and `prometheus` on the host of a
+  layered cluster by default, where chaos-lab (which sees only the vcluster) finds neither. A vcluster
+  backend sets `chaosmesh`'s `placement: cluster` and `prometheus`'s `relay: true` (a relay Service in
+  the vcluster forwarding to the host's server), as `test/parity/backends.yaml` does. On k3s,
+  `chaosmesh` needs `socketPath: /run/k3s/containerd/containerd.sock`.
+- **Docker sessions are refused** at `NewProvider` (`ErrDockerSession`, naming #112) until a docker
+  Target exists.
+- **Provision** renders the stack (`-stack` files, loaded and validated against the work dir, with
+  the scenario's env overrides laid over; else the declared `Stack` through `stackrender`), opens the
+  engine, runs `runtime.Up` (ensure the cluster, layer the vcluster, install the add-ons), `Check`s
+  the stack, and `Up`s it as `engine.Ref{Name: runID, Owner: "chaos-lab"}`.
+- **Describing** (`describe.go`). The session's kubeconfig is written to the run's temp dir (0600)
+  and its current context named. The namespace comes from the engine's in-cluster endpoint URLs
+  (exactly one, or an error). Each service's controller comes from `Describe` (`Deployment/<n>` or
+  `StatefulSet/<n>`) and its selector from that controller's `matchLabels`. HTTP port, ready path and
+  TLS come from `stackrender` components, or from a stack file's HTTP readiness probe. Kafka
+  bootstrap is every broker's endpoint, and Prometheus is the block's, else the first `prometheus`
+  add-on endpoint.
+- **Attach.** `-attach` with flags or `-environment` is `host.StaticProvider`. `-attach -attach-name
+  <n>` uses `runtime.Attach`, which looks the backend's cluster up (never Ensure, no add-ons) and
+  describes the stack the engine deployed as `<n>`.
+- **Teardown removes only what this run created** (`downFor`): the engine's `Down` of the stack; the
+  cluster and the vcluster's host only when this run's Up created them (`Info.Created`,
+  `HostInfo.Created`); and on a cluster that is kept, `Down.UninstallInstalled`, which uninstalls,
+  last first, only the add-ons this Up installed (the runtime's `Env.Installed`: those whose Status
+  said absent before Install). An add-on that was there before the run is never removed, and an
+  attached run's Down refuses every removal. A run that fails before a session exists leaves what it
+  made for the next run's Up to find.
 
-- **A provider never sees a scenario.** It gets a `Stack` (component names, knobs, env overrides)
-  or a list of environment files (a stack file, a compose file), absolute paths, and the opaque
-  `-provider-opt` bag. A provider that runs compose turns a `Stack` into a project with
-  `sdk/go/rig`; the knobs are listed in its package doc. A component restarts `always` unless its
-  `restart` knob says otherwise, so a killed container comes back.
-- **It answers with a descriptor**: an explicit kube context, a namespace, and per component a pod
-  label selector, plus optionally the controller (`Deployment`/`StatefulSet`) for Scale, the HTTP
-  port, the container and the readiness path. Extra capabilities and named endpoints (`kafka`,
-  `redis`) go in the descriptor too.
-- **Everything is named after `run_id`.** Teardown gets only the run id, and is called after every
-  Provision, failed ones included: it must be idempotent and safe after a zero provision.
-
-How the kind-compose provider maps the contract:
-
-| | kind-compose |
-| --- | --- |
-| Provision | `up -d` of the compose files as project `run_id` |
-| selector | `kind-compose/project` + `kind-compose/service` |
-| Scale | remote targets: StatefulSet for `restart: always`; on kind, bare pods, so no Scale |
-| Teardown | `down -v` |
-
-Each provider lives in its own repo, importing `sdk/go/provider`. The kind-compose one is
-[`blairham/kind-compose-provider`](https://github.com/blairham/kind-compose-provider): it runs `kind-compose up`/`describe`/`down`,
-and installs a pinned Chaos Mesh on kind clusters.
-
-### Providers from the registry
+### Plugins from the registry
 
 chaos-lab is a host of [blairham/plugin-registry](https://github.com/blairham/plugin-registry) (its
-`docs/design.md` is the design). A provider the config names under `requires.providers`, as
-`chaos-lab/provider/<name>` and a version range, is an OCI artifact on `ghcr.io/blairham`, signed
-keyless by its repository's `publish-plugin.yml` at the release tag.
+`docs/design.md` is the design). The plugins a backend needs are OCI artifacts on `ghcr.io/blairham`,
+signed keyless by their repositories' `publish-plugin.yml` at the release tag, in three families:
+cluster-providers' `cluster/provider` and `cluster/addon`, and stack-spec's `stack/engine`.
 
-- **Where a provider comes from**, in `Manager.FindProvider`, the way Terraform installs providers: a
-  dev override (`chaos-lab dev link`, announced on every run), then the lock for a required provider,
-  then `<name>-provider` in the plugin dir (Terraform's `-plugin-dir`), then the registry again for a
-  provider the config does not require: it is required implicitly at `latest` as
-  `blairham/chaos-lab/provider/<name>`, announced, and pinned in the lock like any other (Terraform's
-  undeclared providers). `update` moves an implicit pin; `requires.providers` holds it to a range.
-  **`PATH` is never searched**, so no provider is installed with Homebrew or `go install`: a local
-  build is `chaos-lab dev link`, or `CHAOS_LAB_DEV_OVERRIDES` naming a dev file, as the providers'
-  e2e harnesses do.
+- **The lock**, `chaos-lab.lock`, sits beside the config (the working directory when there is none).
+  `registryHost` requires `DefaultPlugins` plus the plugins `backends.yaml` names. A run that needs a
+  plugin the lock lacks resolves it, verifies it and writes the lock, unless `CI` is set: then the lock
+  is frozen and it is an error naming the plugin. `hostcmd`'s `init` ensures every requirement, so in
+  CI it runs as `env -u CI chaos-lab init` before the runs.
 - **Downloads** live in the store every plugin-registry host shares,
-  `$XDG_DATA_HOME/plugin-registry/plugins/` (`~/.local/share` by default, macOS included): blobs by
-  digest under `blobs/`, and each provider linked at
-  `<namespace>/chaos-lab-provider/<name>/<version>/<name>-provider`, which is what runs. Blobs an
-  older chaos-lab downloaded to `$XDG_DATA_HOME/chaos-lab/plugins/registry/` are read from there and
-  copied in, so nothing is fetched again. `chaos-lab dev link` writes the dev file every host shares
-  (`$XDG_CONFIG_HOME/plugin-registry/dev.yaml`); `-host-only` writes chaos-lab's own.
-- **The lock**, `chaos-lab.lock`, sits beside the config that requires the providers (the working
-  directory when there is none). A run that needs a provider the lock lacks resolves it, verifies it
-  and writes the lock, unless `CI` is set: then it is an error naming the provider.
-- `run -provider` and `providers describe` read the config only for `requires.providers`, and
-  leniently: a broken config is a warning there, so it still cannot stop an explicit run.
+  `$XDG_DATA_HOME/plugin-registry/plugins/` (`~/.local/share` by default, macOS included). `chaos-lab
+  dev link` writes the dev file every host shares (`$XDG_CONFIG_HOME/plugin-registry/dev.yaml`);
+  `-host-only` writes chaos-lab's own; `CHAOS_LAB_DEV_OVERRIDES` names one.
 - The registry's commands come from its `hostcmd` package, under the `providers` group: `init`,
   `update`, `providers list/search/path/mirror`, `cache prune`, `dev link/unlink/list/trust`. `cache`
   and `dev` get a synopsis from chaos-lab's `groupCommand`.
-- A provider must speak a protocol version of `chaos.ProviderFamily`, which the registry host
-  registers; the registry refuses any other at resolve time, and the shared host at launch, with an
-  error naming both sides.
 - The run record's `plugins` is every pin in the lock when the run started (address, version,
-  digest).
-
-Not yet: the design's prerequisite check (kind-compose's version against a provider's range) and the
-record's kind-compose lock and version, which wait for kind-compose to become a host.
-
-### Run modes
-
-A mode tells chaos-lab **how** to run (local, remote, container, ...) and nothing else: a name in the
-config mapping to a provider and its options. The provider does everything behind it. **The mode is
-resolved in `command/` and goes no further than the run record**: the host gets a provider and an
-option bag, exactly as from `-provider` and `-provider-opt`, and never sees or interprets a mode name.
-
-- The config is the first of `-config`, `$CHAOS_LAB_CONFIG`, `./chaos-lab.yaml`,
-  `$XDG_CONFIG_HOME/chaos-lab/config.yaml` (`~/.config` when unset), the same flag, env, working
-  directory, XDG order as the plugin dir. A named path must exist. It is decoded strictly: unknown
-  keys, a mode with no provider, a non-scalar option and a default-mode that is not a mode are errors.
-- `-mode` (or the default-mode) conflicts with `-provider` and `-provider-opt`; that is an error,
-  never a silent override. `-mode-opt` overrides one of the mode's options. `-provider` or `-attach`
-  without `-mode` never reads the config, so a broken config cannot stop an explicit run.
-  `-mode` with `-attach` attaches through the mode's provider.
-- The record's `mode` sits beside the backend; `history -coverage -by-mode` groups by it, so "same
-  scenario, same verdict in every mode" reads off one line. Records without a mode group under `-`.
+  digest), and its `mode` is the backend's name, so `history -coverage -by-mode` and `-parity`
+  compare backends. Records without one group under `-`.
 
 ### Plugin lifetime
 
 go-plugin stops a plugin only when the host asks (`client.Kill`). A host that dies without asking
 (SIGKILL, OOM, a closed terminal) used to leave every plugin it started running under init: one
-killed run with the 8 Go examples, the .NET one and a provider left 11 processes behind.
+killed run with the 8 Go examples and the .NET one left 10 processes behind.
 
 - **Every plugin watches its host** (`sdk/go/hostwatch`, `HostWatch.cs`). Every 250ms it checks
   whether its parent pid changed and, for a bridge's child, whether the bridge's pid
@@ -251,47 +239,40 @@ killed run with the 8 Go examples, the .NET one and a provider left 11 processes
   through `go run` or `dotnet run`. Once the host is gone it cancels the calls in flight (a gRPC
   interceptor on chaos-lab's services only; go-plugin's own stdio and broker streams live as long as
   the plugin), waits for them to return, runs the `OnGone` hooks, and exits 0, all within 30s.
-  `scenario.Serve`, `provider.Serve`, `extension.Serve`, the bridge and the .NET `BridgeServer`
-  start it before anything that can block. A process that starts as an orphan watches nothing.
-- **A provider's cleanup is `provider.Abandoner`**, optional: `Abandon(ctx)` runs after the
-  canceled calls have returned, to tear down what chaos-lab would have. A provider that runs its own
-  parent watch (k3s-provider's `WatchParent`) must move that work into `Abandon` when it takes this
-  SDK, or the SDK's exit can cut its teardown short.
+  `scenario.Serve`, `extension.Serve`, the bridge and the .NET `BridgeServer` start it before
+  anything that can block. A process that starts as an orphan watches nothing.
+- **The runtime's plugins** (providers, add-ons, the engine) are launched by plugin-registry's shared
+  host and closed with the runtime.
 - **The bridge** kills its child's process group when the host is gone, as it does on a clean
   shutdown; the .NET SDK's own watch covers the bridge itself being killed.
 - **chaos-lab stops its plugins on SIGINT and SIGTERM.** `Manager` tracks every plugin that
-  handshook (scenarios, extensions, providers) and `Close` stops them all at once, safely from a
-  signal handler. Until `run` arms its own handler, which cancels the run so Teardown runs,
-  `stopPluginsOnSignal` closes the manager and exits 130 or 143; `list` and `providers` keep it
-  armed throughout. A plugin still handshaking when the signal arrives is not tracked yet and exits
-  by its own watch.
+  handshook (scenarios, extensions) and `Close` stops them all at once, safely from a signal
+  handler. Until `run` arms its own handler, which cancels the run so Teardown runs,
+  `stopPluginsOnSignal` closes the manager and exits 130 or 143; `list` keeps it armed throughout. A
+  plugin still handshaking when the signal arrives is not tracked yet and exits by its own watch.
 
 ### The domain-free host
 
 `chaos.proto` and `internal/` carry no domain nouns. Domain meaning lives in scenarios, SDK helpers
 and extensions. Capabilities are free-form strings the host compares and never interprets.
 
-**The wire is frozen**: proto package `chaoslab`, every field and enum number. Plugins built
+**The wire only grows**: proto package `chaoslab`, every field and enum number. Plugins built
 against earlier versions of this contract decode unchanged. Enum values 2 and 3 are renamed
 `CAP_LEGACY_2/3` and still map to their original strings (`pkg/chaos/legacy.go`), and
-`TargetInfo.label` is field 2. Never renumber or reuse a field or value.
+`TargetInfo.label` is field 2. Never renumber or reuse a field or value. `RigSpec` was renamed
+`Stack` on the same numbers. The `Environment` service and its messages (`ProviderInfo`,
+`ProvisionRequest`, `AttachRequest`, `TeardownRequest`, `ProvisionEvent`) were removed in v0.14.0;
+their names are retired and never reused. **`TestSharedWireOnlyGrows`** (`pkg/chaos/wire_test.go`)
+compares every shared message's fields against `testdata/shared-wire.golden` and fails when one is
+gone or changes number, type or cardinality; a new field is regenerated with `-update-wire`.
 
 ### Verdicts and exit codes
 
 The first verdict is final; a later one with a different status makes the run a FAIL. An unset
 status (proto3 default PASS with `status_set` false and an empty summary) is a FAIL. A stream with
-no verdict is a FAIL; a plugin that crashes mid-run is a recorded FAIL.
-
-**A provider that dies mid-run is an ERROR, not a FAIL.** The host runs the provider's process itself
-(plugin-registry's shared host, `launch`, reports its exit; `internal/host/provider_watch.go`
-acts on it), so its exit cancels the run at once, with the exit status in the
-message; the run is recorded as `ERROR` and exits 1. Any verdict but a PASS that raced the death is
-replaced: an environment on its way out fails scenarios and looks as if it lacked capabilities. A dead
-provider is not asked to tear down. Instead `run` starts **a new process of it**, once, and asks that one
-(`RunOptions.Relaunch`), since Teardown needs only the run id and the options; the run is still the same
-`ERROR`. Not for `-keep` or an attached run. When the new process cannot start or dies in turn, that is
-reported, the run says the environment may still be up, and nothing is retried
-(`TestKilledProviderFailsTheRun` kills a real provider and sees the teardown in another pid).
+no verdict is a FAIL; a plugin that crashes mid-run is a recorded FAIL. An environment that cannot be
+brought up, deployed or described is a run that could not start: Teardown still runs, and no verdict
+is recorded.
 
 `chaos-lab run` exits 0 for PASS (and SKIP unless `-fail-on-skip`), 1 for FAIL, an unknown status,
 or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
@@ -310,14 +291,14 @@ chart's labels in any namespace), and then advertises `chaos-mesh`. CRDs alone a
 by the CRDs. With it, HardKill is a `PodChaos`
 container-kill of exactly the component's pods; it returns only once every container's restart
 count has risen (or its pod is gone), and deletes the PodChaos afterwards. Pods keep their names, so
-bare pods (kind-compose on kind) recover under their restart policy. Without Chaos Mesh, HardKill
+bare pods recover under their restart policy. Without Chaos Mesh, HardKill
 is a grace-0 delete and refuses (FailedPrecondition) if any pod has no controller to replace it.
-chaos-lab never installs Chaos Mesh; the provider or the cluster's owner does.
+The Target never installs Chaos Mesh; a backend's `chaosmesh` add-on or the cluster's owner does.
 
 **Chaos Mesh experiments** (`InjectChaosMesh`, `WaitChaosInjected`, `RevertChaosMesh`): PodChaos,
 NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos and TimeChaos. With `component` (and
 `target_component`) on the request, the Target writes the selectors from the descriptor, so a fault
-selects the same pods as every other primitive on any provider. Every selector is pinned to the
+selects the same pods as every other primitive on any backend. Every selector is pinned to the
 environment's namespaces; one naming another namespace is refused. Wait returns on `AllInjected`;
 Revert deletes and returns once the experiment is gone (recovered). When it is not gone in two
 minutes, the error quotes Chaos Mesh (`internal/kubetarget/chaosstuck.go`): each target's phase and last
@@ -334,24 +315,17 @@ until the revert, and every answer is timed, so a component that waits out a con
 records each restart and each change an observer reports, as seconds since the cut: run at several lengths, it finds
 how long a component tolerates losing a dependency).
 
-**A component's HTTP port can serve TLS** (`ComponentRef.http_tls`, the rig's `tls` knob): HttpReady,
+**A component's HTTP port can serve TLS** (`ComponentRef.http_tls`, the `tls` knob): HttpReady,
 HttpRequest and PodMetric on that port then use https, without checking the certificate, since the forward's
 127.0.0.1 matches none and a control plane's certificate is its own. Other ports are unaffected.
 
-**Rig knobs for richer shapes** (#78). `readiness_http_path` is the cluster's own readiness probe, an httpGet on
-`http_port` (HTTPS with `tls`), rendered as kind-compose's `x-kind-compose.readinessHTTP`, since every provider runs a
-rig through kind-compose; `ready_path` stays the host's poll. `kafka_broker` marks a broker, `kafka` is one unless it
-says `false`, and `Project.KafkaBrokers` lists them for the provider to join into the `kafka` endpoint. Two knobs
-are refused with the alternative: `stateful_replicas` (one component per broker gives each a stable name on every
-backend) and `publish_not_ready` (docker's DNS and kind-compose's Services already resolve a container before it is
-ready).
-
-**Build secrets** (`build_secrets: id=ENV_VAR,...`, #86) render as the service's `build.secrets` plus a top-level
-`secrets: {id: {environment: ENV_VAR}}`, so a Dockerfile's `RUN --mount=type=secret,id=id` gets the variable from the
-environment of whatever runs the build (chaos-lab's, inherited by the provider and kind-compose). Only the name is in
-the Stack, the rendered file and the run record, never a value, and the knob refuses anything that is not a variable
-name. Two components may share an id only with the same variable. Needs kind-compose v0.14.0 or later, which passes
-`build.secrets` to `docker build` (kind-compose#91); an older one ignores them, and the build sees an empty mount.
+**Knobs for richer shapes** (#78). `readiness_http_path` is the cluster's own readiness probe, the stack service's
+HTTP readiness on `http_port`; `ready_path` stays the host's poll. `kafka_broker` marks a broker, `kafka` is one unless
+it says `false`, and `stackrender.Result.KafkaBrokers` lists them; the descriptor's `kafka` endpoint joins every
+broker's in-cluster address. Two knobs are refused with the alternative: `stateful_replicas` (one component per broker
+gives each a stable name on every backend) and `publish_not_ready` (a Service already resolves a pod before it is
+ready). `build_secrets` (#86), `tls` beside `readiness_http_path`, and `restart` other than `always` are refused until
+the stack model can say them (stack-spec#48, #49, #50).
 
 **PodMetric** (`internal/kubetarget/metrics.go`, capability `metrics-scrape`) scrapes the component's
 `/metrics` through the same port-forward as HttpRequest, or a one-shot forward when `port` names another
@@ -379,8 +353,8 @@ the kubelets instead: that takes `get` on `nodes/proxy`, which can run commands 
 never a default. **`container-usage` is advertised only when a source answered** (`usageSource`), and an
 environment's own claim of it is ignored. The kubelet read is likewise tried on a node the environment
 runs on. The SDKs' `CPUCores` / `CpuCoresAsync` wait for samples newer
-than the call. **chaos-lab installs neither Prometheus nor Chaos Mesh**: the provider does on kind, the
-owner does elsewhere.
+than the call. **The Target installs neither Prometheus nor Chaos Mesh**: a backend's `prometheus` and
+`chaosmesh` add-ons do, or the cluster's owner.
 
 **Endpoints** (`endpoint.go`). An address in the descriptor's `endpoints` is either one this host
 dials as it is (host:port; for Prometheus a URL) or a Service in the cluster, `<namespace>/<service>:<port>`
@@ -443,7 +417,7 @@ that advertises names only the cluster's DNS rewrites, such as kind-aws's MSK st
 `b-1.<cluster>...amazonaws.com`: a bootstrap server or advertised address whose host is in the map
 (case-insensitively; an entry with a port matches only that port and wins) is reached through a forward
 to a Running pod of the mapped Service, on the mapped port or else the advertised one, whether the
-bootstrap is direct or in-cluster. TLS still checks the advertised name. So a provider hands over the same
+bootstrap is direct or in-cluster. TLS still checks the advertised name. So an environment hands over the same
 bootstrap servers a client in AWS uses, plus the map. **KafkaBootstrap** returns, for an in-cluster or mapped bootstrap,
 local forwards of the seeds: a scenario's own client reaches the bootstrap through them but not brokers
 by their advertised names, and it gets no TLS or SASL settings.
@@ -460,11 +434,10 @@ waiting reason, else its latest warning event. A vcluster refuses a pod its host
 pod security) only through a `SyncError` event, with the pod Pending forever, so this is the only place
 that refusal surfaces.
 
-**Not yet**: soak runs. Port-forward has run against real kind clusters (the kind-compose-provider
-e2e); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
+**Not yet**: soak runs. Port-forward has run against real kind clusters (`e2e.yml`); exec and WipePaths have integration tests on a real kind cluster (`internal/kubetarget/integration_test.go`,
 build tag `integration`, run by `make integration` and `integration.yml`).
 
-SDKs: Go (scenario, provider and extension) and .NET (scenario, `sdk/dotnet/ChaosLab.Sdk`). The .NET SDK's
+SDKs: Go (scenario and extension) and .NET (scenario, `sdk/dotnet/ChaosLab.Sdk`). The .NET SDK's
 helpers mirror the Go SDK's, including the component-scoped Chaos Mesh faults and the Kafka and
 Redis primitives (`ConsumeKafkaSince`, `KafkaBootstrap`, the `Redis` capability), and its tests read
 `caps.go`, so its capability constants cannot drift. The Node and Python scenario SDKs are not

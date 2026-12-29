@@ -15,53 +15,36 @@ import (
 
 // Plugins are launched by plugin-registry's shared host (package launch):
 // the handshake with the family's cookie, the protocol negotiated from the
-// family's versions, the plugin's stderr, exit detection and shutdown. A
-// provider's sockets go in targetSocketBase, so they share the short path
-// the run's Target socket uses; that is a launch.Manager of its own.
+// family's versions, the plugin's stderr, exit detection and shutdown.
 
 // start launches the plugin at path as fam, dispensed under key through p.
 // env is added to its environment and timeout bounds the handshake (0 is
 // go-plugin's default).
 func (m *Manager) start(
-	fam family.Family, p goplugin.Plugin, key, path string, env []string, timeout time.Duration, provider bool,
+	fam family.Family, p goplugin.Plugin, key, path string, env []string, timeout time.Duration,
 ) (*launch.Plugin, error) {
-	lm, err := m.launcher(provider)
-	if err != nil {
-		return nil, err
-	}
-	return lm.Launch(context.Background(), launch.Spec{
+	return m.launcher().Launch(context.Background(), launch.Spec{
 		Family: fam, Plugin: p, Dispense: key, Path: path, Env: env, StartTimeout: timeout,
 	})
 }
 
-// launcher is the launch.Manager for scenarios and extensions, or for
-// providers. One made after Close is closed at once, so whatever it starts
-// is stopped as soon as it has handshaken.
-func (m *Manager) launcher(provider bool) (*launch.Manager, error) {
+// launcher is the launch.Manager for scenarios and extensions. One made
+// after Close is closed at once, so whatever it starts is stopped as soon
+// as it has handshaken.
+func (m *Manager) launcher() *launch.Manager {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	lm := &m.plugins
-	opts := launch.Options{Host: "chaos-lab", Stderr: m.stderr, Logger: hclogAdapter()}
-	if provider {
-		lm = &m.providers
-		if *lm == nil {
-			sock, err := targetSocketBase()
-			if err != nil {
-				return nil, err
-			}
-			opts.SocketDir = sock
-		}
-	}
-	if *lm == nil {
+	if m.plugins == nil {
+		opts := launch.Options{Host: "chaos-lab", Stderr: m.stderr, Logger: hclogAdapter()}
 		if opts.Stderr == nil {
 			opts.Stderr = discard{}
 		}
-		*lm = launch.New(opts)
+		m.plugins = launch.New(opts)
 		if m.closed {
-			(*lm).Close()
+			m.plugins.Close()
 		}
 	}
-	return *lm, nil
+	return m.plugins
 }
 
 // discard is where a plugin's stderr goes when the manager was given none.
@@ -80,8 +63,8 @@ func as[T any](p *launch.Plugin, what string) (T, error) {
 	return t, nil
 }
 
-// Close stops every plugin process the manager started (scenarios, extensions
-// and providers), all at once, and returns when they are gone. Always call it
+// Close stops every plugin process the manager started (scenarios and
+// extensions), all at once, and returns when they are gone. Always call it
 // on shutdown: go-plugin does not reap subprocesses automatically. It is safe
 // to call more than once and from another goroutine, such as a signal handler,
 // while plugins are still loading; one still handshaking is stopped as soon
@@ -90,11 +73,9 @@ func as[T any](p *launch.Plugin, what string) (T, error) {
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
-	lms := []*launch.Manager{m.plugins, m.providers}
+	lm := m.plugins
 	m.mu.Unlock()
-	for _, lm := range lms {
-		if lm != nil {
-			lm.Close()
-		}
+	if lm != nil {
+		lm.Close()
 	}
 }

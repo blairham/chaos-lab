@@ -1,0 +1,50 @@
+# Where chaos-lab runs a scenario's environment: backends, as every tool on
+# stack-spec reads them (github.com/blairham/stack-spec, docs/reference/
+# backends.md). Put it beside your scenario's stack files (it is read from
+# -work-dir, the current directory by default) or in
+# $XDG_CONFIG_HOME/chaos-lab/backends.yaml for every project, then:
+#
+#   chaos-lab run -s HardKillRecovery -backend local --set component=web
+#
+# chaos-lab brings the cluster up through the cluster-providers runtime,
+# installs the add-ons, deploys the scenario's stack with the engine
+# (k8s-rigging unless a backend names another), and after the run removes
+# the stack and only the clusters the run itself created.
+default: local
+defaults:
+  addons:
+    - name: chaosmesh     # HardKill as a container kill; the network, IO, stress faults
+    - name: prometheus    # container CPU and memory (container-usage)
+backends:
+  # A kind cluster on this machine, created on first use and deleted after
+  # the run that created it.
+  local:
+    cluster: {provider: kind}
+    blocks: {chaos-lab: {cluster: chaos-lab}}
+  # A k3s cluster in one container. k3s runs its own containerd, so Chaos
+  # Mesh's daemon is pointed at its socket.
+  container:
+    cluster: {provider: k3s}
+    addons:
+      - name: chaosmesh
+        options: {socketPath: /run/k3s/containerd/containerd.sock}
+    blocks: {chaos-lab: {cluster: chaos-lab-k3s}}
+  # A cluster someone else runs, by its kubeconfig context. Nothing in it is
+  # ever deleted; each run's stack gets a vcluster of its own, which the run
+  # creates and deletes. Chaos Mesh goes in the vcluster, where chaos-lab sees
+  # it; Prometheus runs on the host, where the kubelets are, behind a relay in
+  # the vcluster. On the host, a run removes only the add-ons it installed.
+  shared:
+    cluster:
+      provider: existing
+      options: {kubeconfig: /home/me/.kube/config}
+    vcluster: true
+    addons:
+      - name: chaosmesh
+        options: {placement: cluster}
+      - name: prometheus
+        options: {relay: true}
+    blocks:
+      chaos-lab:
+        cluster: chaos-lab-run
+        host: dev

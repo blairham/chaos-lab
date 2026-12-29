@@ -3,217 +3,64 @@
 
 package host
 
-// Environment providers: the host's side of the Environment service.
-//
-// A provider is a "<name>-provider" binary (go-plugin, dispense key
-// "environment") that stands up, describes and tears down the environment a
-// scenario runs against. Unlike scenarios and extensions, providers are not all
-// spawned at discovery: a run uses exactly one, named on the command line, so
-// only that one is started.
+// Environment providers: where a run's environment comes from. The CLI gives
+// the runner one: the cluster-providers runtime over a backends.yaml backend
+// (internal/environment), or StaticProvider for an environment described on
+// the command line. Both run in this process; nothing here launches a
+// provider plugin any more.
 
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
-
-	"github.com/blairham/plugin-registry/launch"
 
 	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
-// providerSuffix is the filename convention for provider binaries, e.g.
-// "kind-compose-provider".
-const providerSuffix = "-provider"
+// ProviderInfo says what a provider can do.
+type ProviderInfo struct {
+	Name    string
+	Version string
+	// Capabilities its environments can add, beyond what the Target
+	// implements on any cluster. The runner gates on them BEFORE
+	// provisioning, so a scenario no environment of this provider could
+	// satisfy stands nothing up.
+	Capabilities []string
+	CanProvision bool
+	CanAttach    bool
+}
 
-// Provider is the host's view of an environment provider.
+// ProvisionRequest is what Provision stands up.
+type ProvisionRequest struct {
+	// Stack is the environment the scenario declared, or nil.
+	Stack *chaos.Stack
+	// RunID is unique per run: a provider names what it creates after it.
+	RunID string
+	// WorkDir is the run's working directory, absolute.
+	WorkDir string
+	// EnvironmentFiles are the scenario's stack files, absolute. When set,
+	// they say what to stand up and Stack only overlays them.
+	EnvironmentFiles []string
+}
+
+// Provider is the runner's view of where an environment comes from.
 type Provider interface {
-	Info(ctx context.Context) (*chaos.ProviderInfo, error)
-	// Provision streams the provider's progress to sink and returns the
-	// descriptor from its final `ready` event.
-	Provision(ctx context.Context, req *chaos.ProvisionRequest, sink Sink) (*chaos.EnvironmentDescriptor, error)
-	Attach(ctx context.Context, options map[string]string) (*chaos.EnvironmentDescriptor, error)
-	Teardown(ctx context.Context, req *chaos.TeardownRequest, sink Sink) error
+	Info(ctx context.Context) (*ProviderInfo, error)
+	// Provision stands the environment up, streaming progress to sink, and
+	// describes it.
+	Provision(ctx context.Context, req *ProvisionRequest, sink Sink) (*chaos.EnvironmentDescriptor, error)
+	// Attach describes an environment that already exists. Nothing is
+	// created, and Teardown is never called after it.
+	Attach(ctx context.Context) (*chaos.EnvironmentDescriptor, error)
+	// Teardown removes what Provision created for runID. The runner calls
+	// it after every Provision, failed and interrupted ones included, so it
+	// must be safe after a partial or zero provision, and must never remove
+	// what the run did not create.
+	Teardown(ctx context.Context, runID string, sink Sink) error
 }
 
-// grpcProvider adapts a dispensed EnvironmentClient to Provider.
-type grpcProvider struct {
-	c chaos.EnvironmentClient
-}
-
-// NewGRPCProvider wraps an EnvironmentClient.
-func NewGRPCProvider(c chaos.EnvironmentClient) Provider { return &grpcProvider{c: c} }
-
-func (p *grpcProvider) Info(ctx context.Context) (*chaos.ProviderInfo, error) {
-	return p.c.DescribeProvider(ctx, &chaos.Empty{})
-}
-
-func (p *grpcProvider) Provision(
-	ctx context.Context, req *chaos.ProvisionRequest, sink Sink,
-) (*chaos.EnvironmentDescriptor, error) {
-	stream, err := p.c.Provision(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("provision: %w", err)
-	}
-	env, err := drainProvision(stream, sink)
-	if err != nil {
-		return nil, fmt.Errorf("provision: %w", err)
-	}
-	if env == nil {
-		return nil, errors.New("provision: the provider finished without describing an environment")
-	}
-	return env, nil
-}
-
-func (p *grpcProvider) Attach(ctx context.Context, options map[string]string) (*chaos.EnvironmentDescriptor, error) {
-	env, err := p.c.Attach(ctx, &chaos.AttachRequest{Options: options})
-	if err != nil {
-		return nil, fmt.Errorf("attach: %w", err)
-	}
-	return env, nil
-}
-
-func (p *grpcProvider) Teardown(ctx context.Context, req *chaos.TeardownRequest, sink Sink) error {
-	stream, err := p.c.Teardown(ctx, req)
-	if err != nil {
-		return fmt.Errorf("teardown: %w", err)
-	}
-	if _, err := drainProvision(stream, sink); err != nil {
-		return fmt.Errorf("teardown: %w", err)
-	}
-	return nil
-}
-
-type provisionStream interface {
-	Recv() (*chaos.ProvisionEvent, error)
-}
-
-// drainProvision forwards a provider's progress to sink and returns the last
-// `ready` descriptor it sent (nil if none).
-func drainProvision(stream provisionStream, sink Sink) (*chaos.EnvironmentDescriptor, error) {
-	var env *chaos.EnvironmentDescriptor
-	for {
-		ev, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return env, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		switch k := ev.GetKind().(type) {
-		case *chaos.ProvisionEvent_Step:
-			note(sink, k.Step.GetText())
-		case *chaos.ProvisionEvent_Log:
-			if sink != nil {
-				sink.Log(k.Log.GetComponent(), k.Log.GetLine())
-			}
-		case *chaos.ProvisionEvent_Ready:
-			env = k.Ready
-		}
-	}
-}
-
-// LoadedProvider is a running provider subprocess.
-type LoadedProvider struct {
-	Provider
-	client  *launch.Plugin
-	BinName string
-	Path    string
-}
-
-func (l *LoadedProvider) exited() <-chan struct{} { return l.client.Exited() }
-
-func (l *LoadedProvider) exitStatus() string { return l.client.ExitStatus() }
-
-// Close kills the provider subprocess.
-func (l *LoadedProvider) Close() {
-	if l.client != nil {
-		l.client.Kill()
-	}
-}
-
-// SetProviderLookup makes FindProvider ask lookup first. A lookup that
-// handles a name (the plugin registry, for a provider the project requires)
-// decides it, error and all; one that does not leaves it to the plugin dir,
-// then to the fallback.
-func (m *Manager) SetProviderLookup(lookup func(name string) (path string, handled bool, err error)) {
-	m.lookup = lookup
-}
-
-// SetProviderFallback makes FindProvider ask fallback for a provider neither
-// the lookup nor the plugin dir has: the plugin registry, which resolves it
-// the way Terraform resolves a provider a configuration does not declare.
-func (m *Manager) SetProviderFallback(fallback func(name string) (path string, err error)) {
-	m.fallback = fallback
-}
-
-// SetProviderEnv adds env to every provider process's environment.
-func (m *Manager) SetProviderEnv(env []string) { m.providerEnv = env }
-
-// FindProvider resolves a provider name to its binary: from the lookup when
-// one is set and handles the name, else "<name>-provider" in the plugin dir,
-// else from the fallback when one is set. PATH is never searched: a provider
-// is downloaded, or linked with `chaos-lab dev link`, never installed beside
-// chaos-lab. A name containing a path separator is used as a path.
-func (m *Manager) FindProvider(name string) (string, error) {
-	if filepath.Base(name) != name {
-		return name, nil
-	}
-	if m.lookup != nil {
-		p, handled, err := m.lookup(name)
-		if handled {
-			if err != nil {
-				return "", fmt.Errorf("provider %q: %w", name, err)
-			}
-			return p, nil
-		}
-	}
-	bin := name + providerSuffix
-	if p := filepath.Join(m.dir, bin); isExecutable(p) {
-		return p, nil
-	}
-	if m.fallback != nil {
-		p, err := m.fallback(name)
-		if err != nil {
-			return "", fmt.Errorf("provider %q not found: no %s in %s, and from the registry: %w", name, bin, m.dir, err)
-		}
-		return p, nil
-	}
-	return "", fmt.Errorf("provider %q not found: no %s in %s", name, bin, m.dir)
-}
-
-// LoadProvider starts the named provider and dispenses its Environment client.
-// The caller closes it.
-func (m *Manager) LoadProvider(name string) (*LoadedProvider, error) {
-	path, err := m.FindProvider(name)
-	if err != nil {
-		return nil, err
-	}
-	client, err := m.start(chaos.ProviderFamily, &chaos.EnvironmentPlugin{}, chaos.ProviderDispenseKey, path,
-		m.providerEnv, 0, true)
-	if err != nil {
-		return nil, fmt.Errorf("provider %s: connect: %w", name, err)
-	}
-	ec, err := as[chaos.EnvironmentClient](client, "Environment")
-	if err != nil {
-		return nil, fmt.Errorf("provider %s: %w", name, err)
-	}
-	return &LoadedProvider{
-		Provider: NewGRPCProvider(ec), BinName: filepath.Base(path), Path: path, client: client,
-	}, nil
-}
-
-func isExecutable(path string) bool {
-	st, err := os.Stat(path)
-	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
-}
-
-// StaticProvider is the built-in attach provider: it describes an environment
-// someone else stood up, from a descriptor the caller built (command-line flags
-// or a file). It cannot provision.
+// StaticProvider describes an environment someone else stood up, from a
+// descriptor the caller built (command-line flags). It cannot provision.
 type StaticProvider struct {
 	Env *chaos.EnvironmentDescriptor
 	// Detected are the capabilities the Target looks for itself. Nobody
@@ -224,25 +71,21 @@ type StaticProvider struct {
 
 // Info names the attach provider, with the descriptor's capabilities and those
 // the Target will look for.
-func (s StaticProvider) Info(context.Context) (*chaos.ProviderInfo, error) {
-	return &chaos.ProviderInfo{
-		Name: "attach", CanAttach: true, CapabilityNames: slices.Concat(s.Env.GetCapabilityNames(), s.Detected),
+func (s StaticProvider) Info(context.Context) (*ProviderInfo, error) {
+	return &ProviderInfo{
+		Name: "attach", CanAttach: true, Capabilities: slices.Concat(s.Env.GetCapabilityNames(), s.Detected),
 	}, nil
 }
 
 // Provision refuses: attach only connects to what is already running.
-func (s StaticProvider) Provision(
-	context.Context,
-	*chaos.ProvisionRequest,
-	Sink,
-) (*chaos.EnvironmentDescriptor, error) {
+func (s StaticProvider) Provision(context.Context, *ProvisionRequest, Sink) (*chaos.EnvironmentDescriptor, error) {
 	return nil, errors.New("the attach provider cannot provision")
 }
 
 // Attach returns the descriptor it was built with.
-func (s StaticProvider) Attach(context.Context, map[string]string) (*chaos.EnvironmentDescriptor, error) {
+func (s StaticProvider) Attach(context.Context) (*chaos.EnvironmentDescriptor, error) {
 	return s.Env, nil
 }
 
 // Teardown does nothing: attach never owns the environment.
-func (s StaticProvider) Teardown(context.Context, *chaos.TeardownRequest, Sink) error { return nil }
+func (s StaticProvider) Teardown(context.Context, string, Sink) error { return nil }

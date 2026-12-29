@@ -1,8 +1,8 @@
 # Environments
 
 A run needs an **environment descriptor**: which cluster, which namespace, which pods make up each
-component, and where its data stores are. A provider answers with one; with `-attach` and no provider
-you give it, as flags or as an `-environment` file. chaos-lab builds its Kubernetes Target from the
+component, and where its data stores are. A run on a backend builds one from what the stack engine
+deployed ([Backends](backends.md)); with `-attach` you give it, as flags or as an `-environment` file. chaos-lab builds its Kubernetes Target from the
 descriptor alone.
 
 ## The descriptor

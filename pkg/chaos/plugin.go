@@ -4,8 +4,8 @@
 //go:generate make -C ../.. proto
 
 // Package chaos defines the chaos-lab plugin contract: the generated gRPC stubs
-// and the hashicorp/go-plugin handshakes and adapters for the three plugin
-// kinds the host dispenses: scenarios, extensions and environment providers.
+// and the hashicorp/go-plugin handshakes and adapters for the two plugin
+// kinds the host dispenses: scenarios and extensions.
 //
 // The host discovers a plugin binary, spawns it with go-plugin, and talks to it
 // over gRPC. Here the dispensed
@@ -113,50 +113,4 @@ var ExtensionFamily = family.Family{
 // ExtensionPluginMap is the plugin set an extension binary serves.
 var ExtensionPluginMap = map[string]goplugin.Plugin{
 	ExtensionDispenseKey: &ExtensionPlugin{},
-}
-
-// ── environment providers ────────────────────────────────────────────────────
-
-// ProviderHandshake validates environment-provider compatibility. Distinct from
-// the other two, so no binary can be dispensed as the wrong kind.
-var ProviderHandshake = goplugin.HandshakeConfig{
-	ProtocolVersion:  1,
-	MagicCookieKey:   "CHAOSLAB_PROVIDER_PLUGIN",
-	MagicCookieValue: "chaoslab-provider",
-}
-
-// ProviderDispenseKey is the plugin kind a provider binary serves.
-const ProviderDispenseKey = "environment"
-
-// EnvironmentPlugin adapts a generated EnvironmentServer to hashicorp/go-plugin.
-type EnvironmentPlugin struct {
-	goplugin.NetRPCUnsupportedPlugin // gRPC only
-	Impl                             EnvironmentServer
-}
-
-// GRPCServer registers the Environment gRPC server backed by the plugin's Impl.
-func (p *EnvironmentPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
-	RegisterEnvironmentServer(s, p.Impl)
-	return nil
-}
-
-// GRPCClient returns the generated EnvironmentClient.
-func (p *EnvironmentPlugin) GRPCClient(_ context.Context, _ *goplugin.GRPCBroker, c *grpc.ClientConn) (any, error) {
-	return NewEnvironmentClient(c), nil
-}
-
-// ProviderFamily is the environment provider protocol family:
-// ProviderHandshake's cookie and version. Its plugins are published at
-// chaos-lab/provider/<name>, and the registry checks a pinned provider's
-// protocol against it.
-var ProviderFamily = family.Family{
-	Name:      "chaos-lab-provider",
-	Type:      "chaos-lab/provider",
-	Protocols: []int{int(ProviderHandshake.ProtocolVersion)},
-	Cookie:    family.Cookie{Key: ProviderHandshake.MagicCookieKey, Value: ProviderHandshake.MagicCookieValue},
-}
-
-// ProviderPluginMap is the plugin set a provider binary serves.
-var ProviderPluginMap = map[string]goplugin.Plugin{
-	ProviderDispenseKey: &EnvironmentPlugin{},
 }

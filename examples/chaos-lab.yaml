@@ -1,24 +1,16 @@
-# chaos-lab config: how to run, by name. Copy it to ./chaos-lab.yaml or
-# $XDG_CONFIG_HOME/chaos-lab/config.yaml (or name it with -config or
-# $CHAOS_LAB_CONFIG), then: chaos-lab run -s <scenario> -mode remote
+# chaos-lab config: where plugins come from and whom to trust for them. Copy
+# it to ./chaos-lab.yaml or $XDG_CONFIG_HOME/chaos-lab/config.yaml (or name it
+# with -config or $CHAOS_LAB_CONFIG). Every key is optional, and so is the
+# file: environments are not here, they are backends in backends.yaml (see
+# examples/backends.yaml).
 #
-# A mode is a provider plus the options it is given. chaos-lab never reads a
-# mode's name or its options; the provider does everything behind it.
-#
-# requires.providers pins each provider from the plugin registry, in
-# chaos-lab.lock beside this file; a provider not listed comes from the
-# plugin dir, else the newest from the registry, pinned all the same.
-requires:
-  providers:
-    chaos-lab/provider/kind-compose: "~> 0.7"
-    chaos-lab/provider/k3s: "~> 0.1"
-default-mode: local
-modes:
-  local:
-    provider: kind-compose
-    options: {target: kind}
-  remote:
-    provider: kind-compose
-    options: {context: dev-eks}
-  container:
-    provider: k3s
+# mirrors reads a registry namespace from somewhere else, such as an OCI
+# layout written by `chaos-lab providers mirror` for an offline machine.
+mirrors:
+  ghcr.io/blairham: oci-layout:///srv/chaos-lab/mirror
+# trust replaces the default signer policy: plugins in a namespace must be
+# signed, keyless, by an identity matching the expression through the issuer.
+trust:
+  - namespace: blairham
+    issuer: https://token.actions.githubusercontent.com
+    identity: ^https://github\.com/blairham/

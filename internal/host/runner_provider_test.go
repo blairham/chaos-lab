@@ -5,7 +5,6 @@ package host
 
 import (
 	"context"
-	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -53,8 +52,8 @@ func TestRunSkipsBeforeProvisioningWhenNothingCanOfferACapability(t *testing.T) 
 // environment it actually built decides: a promise it did not keep is a SKIP,
 // and what it stood up is still torn down.
 func TestRunSkipsAfterProvisioningWhenTheEnvironmentLacksACapability(t *testing.T) {
-	p := &fakeProvider{info: &chaos.ProviderInfo{
-		Name: "fake", CanProvision: true, CapabilityNames: []string{"kafka-admin"},
+	p := &fakeProvider{info: &ProviderInfo{
+		Name: "fake", CanProvision: true, Capabilities: []string{"kafka-admin"},
 	}}
 	res, err := Run(context.Background(), loadedWith(&needyClient{caps: []string{"kafka-admin"}}), "S", optsFor(p), nil)
 	if err != nil {
@@ -75,7 +74,7 @@ func TestRunSkipsAfterProvisioningWhenTheEnvironmentLacksACapability(t *testing.
 // one runs when the environment has it.
 func TestRunPassesWhenTheEnvironmentAddsTheCapability(t *testing.T) {
 	p := &fakeProvider{
-		info: &chaos.ProviderInfo{Name: "fake", CanProvision: true, CapabilityNames: []string{"kafka-admin"}},
+		info: &ProviderInfo{Name: "fake", CanProvision: true, Capabilities: []string{"kafka-admin"}},
 		env:  &chaos.EnvironmentDescriptor{KubeContext: "kind-test", CapabilityNames: []string{"kafka-admin"}},
 	}
 	res, err := Run(context.Background(), loadedWith(&needyClient{caps: []string{"kafka-admin"}}), "S", optsFor(p), nil)
@@ -100,7 +99,7 @@ func TestRunTearsDownTheRunItProvisioned(t *testing.T) {
 	if len(p.provisions) != 1 {
 		t.Fatalf("provisions = %d, want 1", len(p.provisions))
 	}
-	id := p.provisions[0].GetRunId()
+	id := p.provisions[0].RunID
 	if id == "" || p.teardownRunID != id {
 		t.Fatalf("provisioned %q, tore down %q", id, p.teardownRunID)
 	}
@@ -122,7 +121,7 @@ func TestRunAttachNeverTearsDown(t *testing.T) {
 
 // A provider that can only attach is attached to, even without --attach.
 func TestRunAttachesWhenTheProviderCannotProvision(t *testing.T) {
-	p := &fakeProvider{info: &chaos.ProviderInfo{Name: "fake", CanAttach: true}}
+	p := &fakeProvider{info: &ProviderInfo{Name: "fake", CanAttach: true}}
 	if _, err := Run(context.Background(), loadedWith(&fakeScenarioClient{}), "S", optsFor(p), nil); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -154,74 +153,11 @@ func TestRunResolvesEnvironmentFilesAgainstTheWorkDir(t *testing.T) {
 	if _, err := Run(context.Background(), loadedWith(client), "S", opts, nil); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	got := p.provisions[0].GetEnvironmentFiles()
+	got := p.provisions[0].EnvironmentFiles
 	want := []string{filepath.Join("/repo", "stacks/a.yaml"), "/abs/b.yaml"}
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("environment files = %v, want %v", got, want)
 	}
-}
-
-// fakeProvisionStream replays events, then EOF.
-type fakeProvisionStream struct{ evs []*chaos.ProvisionEvent }
-
-func (f *fakeProvisionStream) Recv() (*chaos.ProvisionEvent, error) {
-	if len(f.evs) == 0 {
-		return nil, io.EOF
-	}
-	ev := f.evs[0]
-	f.evs = f.evs[1:]
-	return ev, nil
-}
-
-// A provider's progress reaches the sink, and the last ready event is the
-// environment.
-func TestDrainProvisionForwardsStepsAndKeepsTheLastReady(t *testing.T) {
-	sink := &stepSink{}
-	first := &chaos.EnvironmentDescriptor{Namespace: "first"}
-	last := &chaos.EnvironmentDescriptor{Namespace: "last"}
-	env, err := drainProvision(&fakeProvisionStream{evs: []*chaos.ProvisionEvent{
-		{Kind: &chaos.ProvisionEvent_Step{Step: &chaos.Step{Text: "building"}}},
-		{Kind: &chaos.ProvisionEvent_Ready{Ready: first}},
-		{Kind: &chaos.ProvisionEvent_Ready{Ready: last}},
-	}}, sink)
-	if err != nil {
-		t.Fatalf("drainProvision: %v", err)
-	}
-	if env.GetNamespace() != "last" || len(sink.steps) != 1 || sink.steps[0] != "building" {
-		t.Fatalf("env = %q, steps = %q", env.GetNamespace(), sink.steps)
-	}
-}
-
-// A provision stream that ends with no ready event is a failure, not an empty
-// environment.
-func TestProvisionWithoutReadyFails(t *testing.T) {
-	p := &grpcProvider{c: &streamEnvClient{evs: []*chaos.ProvisionEvent{
-		{Kind: &chaos.ProvisionEvent_Step{Step: &chaos.Step{Text: "building"}}},
-	}}}
-	if _, err := p.Provision(context.Background(), &chaos.ProvisionRequest{}, nil); err == nil ||
-		!strings.Contains(err.Error(), "without describing") {
-		t.Fatalf("err = %v, want a missing-descriptor error", err)
-	}
-}
-
-type streamEnvClient struct {
-	chaos.EnvironmentClient
-	evs []*chaos.ProvisionEvent
-}
-
-func (c *streamEnvClient) Provision(
-	context.Context, *chaos.ProvisionRequest, ...grpc.CallOption,
-) (grpc.ServerStreamingClient[chaos.ProvisionEvent], error) {
-	return &provisionClientStream{fakeProvisionStream: fakeProvisionStream{evs: c.evs}}, nil
-}
-
-type provisionClientStream struct {
-	grpc.ClientStream
-	fakeProvisionStream
-}
-
-func (s *provisionClientStream) Recv() (*chaos.ProvisionEvent, error) {
-	return s.fakeProvisionStream.Recv()
 }
 
 // A capability the Target detects passes the first gate of an attached run, so
@@ -235,15 +171,10 @@ func TestStaticProviderOffersWhatTheTargetDetects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if missing := chaos.MissingCaps(
-		[]string{"kafka-admin", chaos.CapChaosMesh},
-		info.GetCapabilityNames(),
-	); len(
-		missing,
-	) > 0 {
+	if missing := chaos.MissingCaps([]string{"kafka-admin", chaos.CapChaosMesh}, info.Capabilities); len(missing) > 0 {
 		t.Errorf("the attach provider does not offer %v", missing)
 	}
-	if missing := chaos.MissingCaps([]string{"state-dump"}, info.GetCapabilityNames()); len(missing) == 0 {
+	if missing := chaos.MissingCaps([]string{"state-dump"}, info.Capabilities); len(missing) == 0 {
 		t.Error("it offers what nobody claimed")
 	}
 }

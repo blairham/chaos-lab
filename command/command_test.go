@@ -26,9 +26,7 @@ func TestEveryOptionIsInItsCommandsHelp(t *testing.T) {
 	}{
 		{&RunCommand{}, RunOptions{}},
 		{&ListCommand{}, PluginOptions{}},
-		{&ProvidersCommand{}, PluginOptions{}},
 		{&HistoryCommand{}, HistoryOptions{}},
-		{&ModesCommand{}, ModesOptions{}},
 	}
 	for _, tc := range cases {
 		help := tc.cmd.Help()

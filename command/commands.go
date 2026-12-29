@@ -26,12 +26,10 @@ const Name = "chaos-lab"
 
 // Command names, shared by the factory, each command's Name and the help.
 const (
-	cmdList      = "list"
-	cmdRun       = "run"
-	cmdProviders = "providers"
-	cmdHistory   = "history"
-	cmdModes     = "modes"
-	cmdVersion   = "version"
+	cmdList    = "list"
+	cmdRun     = "run"
+	cmdHistory = "history"
+	cmdVersion = "version"
 )
 
 // Commands returns every command by name: chaos-lab's own and the plugin
@@ -40,21 +38,18 @@ const (
 func Commands(meta Meta) map[string]cli.CommandFactory {
 	m := func() Meta { return meta }
 	cmds := registryCommands(meta)
-	providers := func() (cli.Command, error) { return &ProvidersCommand{Meta: m()}, nil }
-	describe := func() (cli.Command, error) { return &ProvidersCommand{Meta: m(), describe: true}, nil }
 	group := func(synopsis string) cli.CommandFactory {
 		return func() (cli.Command, error) { return groupCommand(synopsis), nil }
 	}
 	maps.Copy(cmds, map[string]cli.CommandFactory{
-		cmdList:                    func() (cli.Command, error) { return &ListCommand{Meta: m()}, nil },
-		cmdRun:                     func() (cli.Command, error) { return &RunCommand{Meta: m()}, nil },
-		cmdProviders:               providers,
-		cmdProviders + " describe": describe,
-		cmdHistory:                 func() (cli.Command, error) { return &HistoryCommand{Meta: m()}, nil },
-		cmdModes:                   func() (cli.Command, error) { return &ModesCommand{Meta: m()}, nil },
-		cmdVersion:                 func() (cli.Command, error) { return &VersionCommand{Meta: m()}, nil },
-		"cache":                    group("Manage the plugin cache"),
-		"dev":                      group("Run local builds of plugins in place of the pinned ones"),
+		cmdList:    func() (cli.Command, error) { return &ListCommand{Meta: m()}, nil },
+		cmdRun:     func() (cli.Command, error) { return &RunCommand{Meta: m()}, nil },
+		cmdHistory: func() (cli.Command, error) { return &HistoryCommand{Meta: m()}, nil },
+		cmdVersion: func() (cli.Command, error) { return &VersionCommand{Meta: m()}, nil },
+		"cache":    group("Manage the plugin cache"),
+		"dev":      group("Run local builds of plugins in place of the pinned ones"),
+		providersGroup: group("The cluster providers, add-ons and stack engines the registry pins " +
+			"(list, search, path, mirror)"),
 	})
 	return cmds
 }
@@ -98,7 +93,7 @@ func RunCustom(args []string, in io.Reader, out, errOut io.Writer) int {
 
 // commonCommands lead the top-level help, in the order a session uses them.
 // init is the plugin registry's.
-var commonCommands = []string{"init", cmdList, cmdRun, cmdHistory, cmdModes}
+var commonCommands = []string{"init", cmdList, cmdRun, cmdHistory}
 
 // helpFunc lists the common commands first, then the rest, as kind-compose does.
 func helpFunc(commands map[string]cli.CommandFactory) string {

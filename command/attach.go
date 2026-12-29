@@ -29,15 +29,25 @@ type AttachOptions struct {
 	Ports       []string `long:"port"`
 	Workloads   []string `long:"workload"`
 	Caps        []string `long:"capability"`
+	AttachName  string   `long:"attach-name"`
 	Attach      bool     `long:"attach"`
 	Kubelet     bool     `long:"kubelet-usage"`
 }
 
+// described says the attach options describe the environment themselves,
+// rather than naming one on a backend.
+func (o AttachOptions) described() bool { return o.AttachName == "" }
+
 const attachOptionsUsage = `
   -attach
-    Run against an environment that already exists. With -provider, the
-    provider describes it; without one, the options below do. Nothing is
-    created or torn down.
+    Run against an environment that already exists. With -attach-name, the
+    backend's engine describes it (the backend's cluster must exist);
+    without, the options below do. Nothing is created, installed or torn
+    down.
+
+  -attach-name=<name>
+    The name the environment was brought up under on the backend's cluster
+    (the stack's project name). With -attach.
 
   -environment=<path>
     An EnvironmentDescriptor as YAML or JSON (the proto's JSON field names):
