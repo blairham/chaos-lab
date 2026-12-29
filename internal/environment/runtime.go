@@ -121,9 +121,31 @@ type RuntimeOptions struct {
 	// Progress receives the progress of long operations.
 	Progress cluster.ProgressFunc
 	Stderr   io.Writer
+	// StateDir is where providers keep ownership records and kubeconfigs;
+	// default StateDir(Env).
 	StateDir string
 	// Env is the whole environment of every child process.
 	Env []string
+}
+
+// StateDir is chaos-lab's state directory in env: $XDG_STATE_HOME/chaos-lab,
+// else $HOME/.local/state/chaos-lab, as XDG says on every platform.
+func StateDir(env []string) (string, error) {
+	get := func(k string) string {
+		for i := len(env) - 1; i >= 0; i-- {
+			if v, ok := strings.CutPrefix(env[i], k+"="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	if d := get("XDG_STATE_HOME"); filepath.IsAbs(d) {
+		return filepath.Join(d, Tool), nil
+	}
+	if h := get("HOME"); filepath.IsAbs(h) {
+		return filepath.Join(h, ".local", "state", Tool), nil
+	}
+	return "", errors.New("no state directory: neither XDG_STATE_HOME nor HOME is an absolute path")
 }
 
 // NewRuntime returns the runtime: the compiled-in providers, and the
@@ -132,6 +154,11 @@ func NewRuntime(o RuntimeOptions) (*Runtime, error) {
 	providers, err := Compiled()
 	if err != nil {
 		return nil, err
+	}
+	if o.StateDir == "" {
+		if o.StateDir, err = StateDir(o.Env); err != nil {
+			return nil, err
+		}
 	}
 	rt, err := runtime.New(runtime.Options{
 		Providers: providers,

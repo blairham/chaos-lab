@@ -1,10 +1,8 @@
 # Getting started
 
-This runs a scenario against a Deployment on a local [kind](https://kind.sigs.k8s.io) cluster: it
-hard-kills the Deployment's pod and checks a replacement comes back ready. Then it runs a scenario the
-environment cannot support, to show a SKIP, and reads the history. It attaches to an environment you
-make by hand, so no provider is needed; [Writing providers](reference/providers.md) and
-[run modes](reference/config.md) cover the runs where a provider stands the environment up.
+This runs a scenario twice. First, on a [kind](https://kind.sigs.k8s.io) cluster that chaos-lab
+creates, deploys a stack to, and deletes. Then, attached to a Deployment you make by hand, which
+chaos-lab leaves as it found it. Along the way it shows a SKIP and reads the history.
 
 You need Go, docker, [kind](https://kind.sigs.k8s.io) and `kubectl`.
 
@@ -34,7 +32,54 @@ HardKillRecovery             hardkill-scenario          infra-fault             
 ...
 ```
 
-## 2. A cluster and something to break
+## 2. A run on a cluster chaos-lab makes
+
+Write a stack, the services the scenario runs against, as `stack.yaml` (stack-spec's format):
+
+```yaml
+name: shop
+services:
+  web:
+    image: nginx:1.27-alpine
+    replicas: 2
+    ports: [{name: http, container: 80}]
+    readiness: {http: {port: http, path: /}, interval: 2s, retries: 15}
+```
+
+The HTTP readiness probe also tells chaos-lab which port and path to poll. Then pin the plugins a run
+needs (the cluster providers, add-ons and stack engine, from `ghcr.io/blairham`, signature-checked)
+and run:
+
+```sh
+./build/chaos-lab init
+./build/chaos-lab run -s HardKillRecovery -stack stack.yaml --set component=web
+```
+
+With no `backends.yaml`, the backend is a kind cluster named `chaos-lab`. The run creates it, deploys
+the stack with the `k8s-rigging` engine, kills `web`'s pods, checks they come back, and then deletes
+the stack and the cluster, because this run created them:
+
+```text
+  > bringing up backend kind (cluster chaos-lab)
+  > deploying 1 services with k8s-rigging
+  ...
+  > every service is ready
+  > hard-killing 2 pod(s) of web: [web-f74fb8856-29znw web-f74fb8856-b2459]
+  > after recovery: 2 pod(s) [web-f74fb8856-g5pt7 web-f74fb8856-xw9sf]
+  > kill evidence: 0 restarted in place, 2 replaced
+  > tearing down environment chaos-20245ac49f
+  ...
+  > deleting cluster chaos-lab, which this run created
+PASS  HardKillRecovery  web recovered from a hard kill within 1m0s
+```
+
+The first run downloads kind's node image; after that it takes under a minute.
+
+It exits 0. A cluster that was already there is never deleted: name one in `backends.yaml` and
+chaos-lab removes only what the run put on it. [Backends](reference/backends.md) covers k3s, EKS,
+existing clusters, a vcluster per run, and the `chaosmesh` and `prometheus` add-ons.
+
+## 3. A cluster and something to break, by hand
 
 ```sh
 kind create cluster --name chaos-lab-gs
@@ -46,7 +91,7 @@ kubectl -n shop rollout status deployment/api
 kind adds the context `kind-chaos-lab-gs` to your kubeconfig. `kubectl create deployment` labels the pods
 `app=api`.
 
-## 3. Describe the environment
+## 4. Describe the environment
 
 chaos-lab needs to know which pods are the component `api` and how to tell it is ready. Write that in
 `shop.yaml`, an environment descriptor:
@@ -68,7 +113,7 @@ api=80 -workload api=Deployment/api`), except the readiness path: with flags alo
 which nginx answers with a 404, so the scenario would wait out its timeout and FAIL. The
 [environment reference](reference/environment.md) lists every field.
 
-## 4. Run a scenario
+## 5. Attach and run
 
 ```sh
 ./build/chaos-lab run -s HardKillRecovery --set component=api -attach -environment shop.yaml
@@ -79,9 +124,9 @@ scenario its parameters. Without Chaos Mesh in the cluster, HardKill deletes the
 period, and the Deployment replaces it:
 
 ```text
-2026/12/28 09:31:54 INFO container usage is unavailable reason="the environment names no prometheus endpoint"
-  > hard-killing 1 pod(s) of api: [api-7cc49d68c7-9pzkx]
-  > after recovery: 1 pod(s) [api-7cc49d68c7-qxjmr]
+2026/12/29 13:08:02 INFO container usage is unavailable reason="the environment names no prometheus endpoint"
+  > hard-killing 1 pod(s) of api: [api-7cc49d68c7-86bqt]
+  > after recovery: 1 pod(s) [api-7cc49d68c7-z7n65]
   > kill evidence: 0 restarted in place, 1 replaced
 PASS  HardKillRecovery  api recovered from a hard kill within 1m0s
 ```
@@ -89,7 +134,7 @@ PASS  HardKillRecovery  api recovered from a hard kill within 1m0s
 It exits 0. With Chaos Mesh installed, HardKill kills the containers in place instead, and the
 evidence line counts pods restarted in place.
 
-## 5. A scenario the environment cannot run
+## 6. A scenario the environment cannot run
 
 `CPUStressStaysReady` needs Chaos Mesh to burn CPU and Prometheus to measure it. This cluster has
 neither:
@@ -103,11 +148,11 @@ SKIP  CPUStressStaysReady  environment "kind-chaos-lab-gs" lacks required capabi
 ```
 
 A SKIP exits 0, since nothing failed. In CI, add `-fail-on-skip` and it exits 2: a check that skipped
-checked nothing.
+checked nothing. On a backend with the `chaosmesh` and `prometheus` add-ons, the same scenario runs.
 
-## 6. The history
+## 7. The history
 
-Every run is recorded in `~/.chaos-lab/history.jsonl`, newest first in `history` (an excerpt):
+Every run is recorded in `~/.chaos-lab/history.jsonl`, newest first in `history`:
 
 ```sh
 ./build/chaos-lab history
@@ -115,36 +160,41 @@ Every run is recorded in `~/.chaos-lab/history.jsonl`, newest first in `history`
 
 ```text
 WHEN                 STATUS  SCENARIO             MODE  BACKEND      SUMMARY
-2026-12-28 09:32:01  SKIP    CPUStressStaysReady  -     attach/kube  environment "kind-chaos-lab-gs" lacks required capabilities: ...
-2026-12-28 09:31:56  PASS    HardKillRecovery     -     attach/kube  api recovered from a hard kill within 1m0s
+2026-12-29 13:08:04  SKIP    CPUStressStaysReady  -     attach/kube  environment "kind-chaos-lab-gs" lacks required capabilities: ...
+2026-12-29 13:08:04  PASS    HardKillRecovery     -     attach/kube  api recovered from a hard kill within 1m0s
+2026-12-29 13:07:19  PASS    HardKillRecovery     kind  kind/kube    web recovered from a hard kill within 1m0s
 ```
+
+`MODE` is the backend a run used: with no `backends.yaml` it is named after its provider, and an
+attached run has none (`-`).
 
 ```sh
 ./build/chaos-lab history -coverage
 ```
 
 ```text
-SCENARIO             BACKENDS          NOTE
-CPUStressStaysReady  attach/kube=SKIP  skipped on every backend
-HardKillRecovery     attach/kube=PASS
+SCENARIO             BACKENDS                         NOTE
+CPUStressStaysReady  attach/kube=SKIP                 skipped on every backend
+HardKillRecovery     attach/kube=PASS kind/kube=PASS
 ```
 
 `-coverage` shows the latest status of each scenario on each backend, and exits 2 because one was
 skipped everywhere.
 
-## 7. Clean up
+## 8. Clean up
 
 ```sh
 kind delete cluster --name chaos-lab-gs
 ```
 
-chaos-lab left nothing in the cluster: the attached run created nothing, and the pod it killed was
-replaced by the Deployment.
+chaos-lab left nothing behind: the provisioned run deleted the cluster it made, the attached run
+created nothing, and the pod it killed was replaced by the Deployment.
 
 ## Next
 
+- [Backends](reference/backends.md): k3s, EKS and existing clusters, a vcluster per run, add-ons, and
+  what a run removes.
 - [Environments](reference/environment.md): Prometheus for CPU and memory, Kafka and Redis endpoints,
   and remote clusters.
-- [Configuration and run modes](reference/config.md): let a provider stand the environment up, by
-  name.
 - [Writing scenarios](reference/scenarios.md): your own checks, in Go or .NET.
+- [Migrating from providers](migrating-from-providers.md): from `-mode` and `-provider`.

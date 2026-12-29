@@ -236,6 +236,27 @@ services:
 	}
 }
 
+// The providers' state lives under XDG_STATE_HOME, else HOME, and never in
+// a relative path.
+func TestStateDir(t *testing.T) {
+	for _, tc := range []struct {
+		want string
+		env  []string
+	}{
+		{env: []string{"HOME=/h", "XDG_STATE_HOME=/s"}, want: "/s/chaos-lab"},
+		{env: []string{"HOME=/h"}, want: "/h/.local/state/chaos-lab"},
+		{env: []string{"HOME=/h", "XDG_STATE_HOME=rel"}, want: "/h/.local/state/chaos-lab"},
+		{env: []string{"XDG_STATE_HOME=/a", "XDG_STATE_HOME=/b"}, want: "/b/chaos-lab"},
+	} {
+		if got, err := StateDir(tc.env); err != nil || got != tc.want {
+			t.Errorf("StateDir(%q) = %q, %v; want %q", tc.env, got, err, tc.want)
+		}
+	}
+	if _, err := StateDir([]string{"HOME=rel"}); err == nil {
+		t.Error("a relative HOME gave a state directory")
+	}
+}
+
 func TestEnvSets(t *testing.T) {
 	got := EnvSets(" cluster.workers=2;; addons.prometheus.namespace=mon ;")
 	if !slices.Equal(got, []string{"cluster.workers=2", "addons.prometheus.namespace=mon"}) {
