@@ -40,25 +40,17 @@ type Loaded struct {
 
 // Manager owns the lifecycle of discovered plugins (scenarios + extensions).
 type Manager struct {
-	dir    string
-	log    *slog.Logger
-	stderr io.Writer // where plugin subprocess stderr is streamed (nil = discard)
-	// lookup, when set, is asked for a provider before the plugin dir (see
-	// SetProviderLookup).
-	lookup func(name string) (path string, handled bool, err error)
-	// fallback, when set, is asked for a provider the plugin dir lacks (see
-	// SetProviderFallback).
-	fallback func(name string) (path string, err error)
-	// providerEnv is added to every provider process's environment.
-	providerEnv []string
-	loaded      []*Loaded
-	extensions  []*LoadedExtension
+	dir        string
+	log        *slog.Logger
+	stderr     io.Writer // where plugin subprocess stderr is streamed (nil = discard)
+	loaded     []*Loaded
+	extensions []*LoadedExtension
 
-	// plugins launches scenarios and extensions, providers the providers
-	// (launch.go); each is made on first use.
-	plugins, providers *launch.Manager
-	mu                 sync.Mutex
-	closed             bool
+	// plugins launches scenarios and extensions (launch.go), made on first
+	// use.
+	plugins *launch.Manager
+	mu      sync.Mutex
+	closed  bool
 }
 
 // NewManager returns a Manager that scans dir for "*-scenario" binaries. stderr, if
@@ -107,7 +99,7 @@ func (m *Manager) Discover() ([]*Loaded, error) {
 
 func (m *Manager) load(binName, path string) (*Loaded, error) {
 	p, err := m.start(chaos.ScenarioFamily, &chaos.ScenarioPlugin{}, chaos.DispenseKey, path, nil,
-		startTimeoutFor(path), false)
+		startTimeoutFor(path))
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}

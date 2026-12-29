@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Usage: run.sh <mode>
+# Usage: run.sh <backend>
 #
-# Runs every scenario of the parity check in one mode of chaos-lab.yaml, with
-# the chaos-lab on PATH and the plugins in bin/plugins. A scenario that fails
-# does not stop the others, nor fail this script: the verdicts are in
-# chaos-lab's history, and comparing the modes' histories decides. A scenario
-# that is in parity.yaml and not here is missing from the history, which fails.
+# Runs every scenario of the parity check on one backend of backends.yaml,
+# with the chaos-lab on PATH and the plugins in bin/plugins. A scenario that
+# fails does not stop the others, nor fail this script: the verdicts are in
+# chaos-lab's history, and comparing the backends' histories decides. A
+# scenario that is in parity.yaml and not here is missing from the history,
+# which fails.
 set -euo pipefail
 
-mode="$1"
+backend="$1"
 cd "$(dirname "$0")/../.."
+
+opts=(-work-dir test/parity -backend "$backend")
+if [[ "$backend" == remote ]]; then
+  opts+=(-backend-set "cluster.kubeconfig=$HOME/.kube/config")
+fi
 
 run() {
   local started=$SECONDS status=0
-  echo "::group::$1 in $mode"
-  chaos-lab run -config test/parity/chaos-lab.yaml -mode "$mode" -s "$@" || status=$?
+  echo "::group::$1 on $backend"
+  chaos-lab run "${opts[@]}" -s "$@" || status=$?
   echo "::endgroup::"
-  echo "$1 in $mode: exit $status after $((SECONDS - started))s"
+  echo "$1 on $backend: exit $status after $((SECONDS - started))s"
 }
 
-services=(-mode-opt services=test/parity/kind-aws.yml)
-run HardKillRecovery --set component=web
-run CPUStressStaysReady --set component=web
-run RedisRoundTrip "${services[@]}"
-run KafkaRoundTrip "${services[@]}"
+run HardKillRecovery -stack stack.yaml --set component=web
+run CPUStressStaysReady -stack stack.yaml --set component=web
 run DeclaredEnvironmentRecovery

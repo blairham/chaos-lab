@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Stands in for the owner of the remote mode's cluster: creates a plain kind
-# cluster with a Prometheus in it. The provider gets only its context,
-# kind-parity-remote, and never creates or changes the cluster.
+# Stands in for the owner of the remote backend's cluster: creates a plain
+# kind cluster with a Prometheus in it. chaos-lab gets only its context,
+# kind-parity-remote, through the existing provider, and never creates or
+# deletes the cluster.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

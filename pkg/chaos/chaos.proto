@@ -490,70 +490,19 @@ message ChaosMeshHandle {
   string rendered_yaml = 4; // populated on dry_run
 }
 
-// ── host -> environment provider ─────────────────────────────────────────────
-// Environment is how chaos-lab gets something to run a scenario against without
-// knowing how it was built. A provider is a "*-provider" binary dispensed over
-// go-plugin (kind-compose, or anything that can stand up workloads on a
-// cluster). It answers with an EnvironmentDescriptor: a kube context, a
-// namespace and a map from component name to the pods that implement it. The
-// host then implements every Target primitive itself, against plain
-// Kubernetes, from that descriptor alone. A provider never sees a scenario.
-service Environment {
-  rpc DescribeProvider(Empty) returns (ProviderInfo);
-  // Provision stands up the environment a scenario declared (its Stack or
-  // its environment files) and streams progress. The stream's last event is
-  // `ready`, carrying the descriptor; a stream that ends without one failed.
-  rpc Provision(ProvisionRequest) returns (stream ProvisionEvent);
-  // Attach describes an environment that already exists. Nothing is created,
-  // and the host never calls Teardown after it.
-  rpc Attach(AttachRequest) returns (EnvironmentDescriptor);
-  // Teardown removes what Provision stood up for run_id. The host calls it
-  // after EVERY Provision, failed or interrupted ones included, so it must be
-  // safe after a partial or zero provision.
-  rpc Teardown(TeardownRequest) returns (stream ProvisionEvent);
-}
-
-message ProviderInfo {
-  string name = 1;
-  string version = 2;
-  bool can_provision = 3;
-  bool can_attach = 4;
-  // Capabilities this provider's environments can add (a superset of any one
-  // descriptor's capability_names). The host gates on it BEFORE provisioning,
-  // so a scenario no environment of this provider could satisfy is skipped
-  // without standing anything up.
-  repeated string capability_names = 5;
-}
-
-message ProvisionRequest {
-  // Unique per run. A provider names what it creates after it, so two runs
-  // never share a namespace and Teardown knows exactly what is its own.
-  string run_id = 1;
-  Stack stack = 2;
-  // ScenarioInfo.stack_files, resolved to absolute paths.
-  repeated string environment_files = 3;
-  string work_dir = 4;
-  // Provider options from the command line (--provider-opt key=value). Opaque
-  // to the host.
-  map<string, string> options = 5;
-}
-
-message AttachRequest {
-  map<string, string> options = 1;
-}
-
-message TeardownRequest {
-  string run_id = 1;
-  map<string, string> options = 2;
-}
-
-message ProvisionEvent {
-  oneof kind {
-    Step step = 1;
-    LogLine log = 2;
-    EnvironmentDescriptor ready = 3;
-  }
-}
+// ── environments ─────────────────────────────────────────────────────────────
+// An EnvironmentDescriptor is what the host builds its Target from: a kube
+// context, a namespace and a map from component name to the pods that
+// implement it. The host implements every Target primitive itself, against
+// plain Kubernetes, from that descriptor alone.
+//
+// Until v0.14.0 a descriptor came from an environment provider plugin over the
+// Environment service (DescribeProvider, Provision, Attach, Teardown, with the
+// messages ProviderInfo, ProvisionRequest, AttachRequest, TeardownRequest and
+// ProvisionEvent). Environments now come from backends.yaml through the
+// cluster-providers runtime, in-process, and the service and its messages are
+// gone. Their names are retired: never define a service or message by any of
+// them again, so a stale provider binary can never be mistaken for a new one.
 
 message EnvironmentDescriptor {
   // Always explicit: the host never falls back to the current context.

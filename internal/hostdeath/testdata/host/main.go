@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command host is a chaos-lab host for the host-death test: it starts the
-// plugins the way chaos-lab does (internal/host's Manager), provisions through
-// the "block" provider, and runs each scenario named on the command line at
+// plugins the way chaos-lab does (internal/host's Manager), attaches to a
+// described environment, and runs each scenario named on the command line at
 // once, each against a stub Target, so every plugin is mid-call when the test
 // kills it. Usage: host <plugin dir> <scenario>...
 package main
@@ -27,12 +27,7 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	mgr := host.NewManager(os.Args[1], log, os.Stderr)
 	defer mgr.Close()
-	lp, err := mgr.LoadProvider("block")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	defer lp.Close()
+	env := host.StaticProvider{Env: &chaos.EnvironmentDescriptor{KubeContext: "stub", Namespace: "stub"}}
 	loaded, err := mgr.Discover()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -42,7 +37,8 @@ func main() {
 	for _, name := range os.Args[2:] {
 		wg.Go(func() {
 			res, err := host.Run(context.Background(), loaded, name, host.RunOptions{
-				Provider:  lp,
+				Provider:  env,
+				Attach:    true,
 				NewTarget: stubTarget,
 			}, nopSink{})
 			fmt.Fprintln(os.Stderr, name, res, err)

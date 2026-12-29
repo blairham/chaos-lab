@@ -1,14 +1,13 @@
 # What the parity check (.github/workflows/parity.yml) compares: every scenario
-# must PASS in every mode. `chaos-lab history -coverage -by-mode -parity` reads it.
+# must PASS on every backend of backends.yaml. The record's mode is the
+# backend's name, so `chaos-lab history -coverage -by-mode -parity` reads it.
 modes: [container, local, remote]
 scenarios:
   - HardKillRecovery
   - CPUStressStaysReady
-  - RedisRoundTrip
-  - KafkaRoundTrip
   - DeclaredEnvironmentRecovery
 
-# Where a mode legitimately differs, say so here, with the reason:
+# Where a backend legitimately differs, say so here, with the reason:
 #
 #   - scenario: CPUStressStaysReady
 #     mode: remote

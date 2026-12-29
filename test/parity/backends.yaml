@@ -1,0 +1,23 @@
+# The parity check's backends: the same stack (stack.yaml) and the same
+# add-ons on three kinds of cluster. run.sh runs chaos-lab with -work-dir
+# test/parity, so this file is the project's backends.yaml.
+defaults:
+  addons:
+    - name: chaosmesh
+backends:
+  # A k3s cluster in a container, made and deleted by the run.
+  container:
+    cluster: {provider: k3s}
+    addons: [{name: prometheus}]
+    blocks: {chaos-lab: {cluster: parity-container}}
+  # A kind cluster, made and deleted by the run.
+  local:
+    cluster: {provider: kind}
+    addons: [{name: prometheus}]
+    blocks: {chaos-lab: {cluster: parity-local}}
+  # A cluster that exists already (remote.sh stands in for its owner), named
+  # by its context; run.sh gives the kubeconfig. Its Prometheus is its
+  # owner's, so it is named here rather than installed.
+  remote:
+    cluster: {provider: existing}
+    blocks: {chaos-lab: {cluster: kind-parity-remote, prometheus: "monitoring/prometheus:80"}}

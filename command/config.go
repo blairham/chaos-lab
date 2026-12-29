@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/blairham/plugin-registry/address"
-	"github.com/blairham/plugin-registry/version"
 	"sigs.k8s.io/yaml"
 )
 
@@ -31,24 +29,18 @@ type ConfigOptions struct {
 
 const configOptionsUsage = `
   -config=<path>
-    The config file that defines the modes. Defaults to $CHAOS_LAB_CONFIG,
-    else ./chaos-lab.yaml when it exists, else
+    chaos-lab's config file (registry mirrors and signer trust). Defaults to
+    $CHAOS_LAB_CONFIG, else ./chaos-lab.yaml when it exists, else
     $XDG_CONFIG_HOME/chaos-lab/config.yaml (~/.config when unset).
 `
 
-// Config is chaos-lab's config file: how to run, by name, and which providers
-// the project pins (see registry.go).
+// Config is chaos-lab's config file: where plugins are fetched from and whom
+// to trust for them. Environments are not here: they come from backends.yaml.
 type Config struct {
-	Modes map[string]Mode `json:"modes"`
-	// Requires maps a provider's address (chaos-lab/provider/<name>, or with
-	// its namespace) to a version constraint. A required provider comes from
-	// the plugin registry, pinned in chaos-lab.lock beside this file.
-	Requires map[string]string
 	// Mirrors maps "<registry>/<namespace>" to where to read it from instead.
 	Mirrors map[string]string
-	// Trust replaces the default signer policy for providers.
-	Trust       []Trust
-	DefaultMode string `json:"default-mode"`
+	// Trust replaces the default signer policy for plugins.
+	Trust []Trust
 }
 
 // Trust is one signer policy: plugins in Namespace must be signed by
@@ -59,15 +51,8 @@ type Trust struct {
 	Identity  string `json:"identity"`
 }
 
-// Mode is a named way to run: a provider and the options it is given. The
-// host never interprets a mode's name or its options; the provider does
-// everything behind it.
-type Mode struct {
-	Options  map[string]string
-	Provider string
-}
-
-// rawMode is a mode as written: option values may be any YAML scalar.
+// rawMode is a run mode as chaos-lab before v0.14.0 read it, kept only to
+// write the migration error.
 type rawMode struct {
 	Options  map[string]any `json:"options"`
 	Provider string         `json:"provider"`
@@ -80,7 +65,7 @@ type rawRequires struct {
 type rawConfig struct {
 	Modes       map[string]rawMode `json:"modes"`
 	Mirrors     map[string]string  `json:"mirrors"`
-	Requires    rawRequires        `json:"requires"`
+	Requires    *rawRequires       `json:"requires"`
 	DefaultMode string             `json:"default-mode"`
 	Trust       []Trust            `json:"trust"`
 }
@@ -139,52 +124,79 @@ func loadConfig(flag string) (*Config, string, error) {
 	return cfg, path, nil
 }
 
-// parseConfig decodes and checks a config. Unknown fields, a mode without a
-// provider, an option that is not a scalar and a default-mode that names no
-// mode are all errors: a typo must not silently run somewhere else.
+// parseConfig decodes and checks a config. Unknown fields and an incomplete
+// trust entry are errors. modes, default-mode and requires, which chaos-lab
+// read before v0.14.0, are a migration error with a backends.yaml to start
+// from: a config that still has them would otherwise run somewhere else
+// than it says.
 func parseConfig(raw []byte) (*Config, error) {
 	var rc rawConfig
 	if err := yaml.UnmarshalStrict(raw, &rc); err != nil {
 		return nil, err
 	}
-	cfg := &Config{
-		DefaultMode: rc.DefaultMode,
-		Modes:       make(map[string]Mode, len(rc.Modes)),
-		Requires:    rc.Requires.Providers,
-		Mirrors:     rc.Mirrors,
-		Trust:       rc.Trust,
+	if len(rc.Modes) > 0 || rc.DefaultMode != "" || rc.Requires != nil {
+		return nil, migrationError(rc)
 	}
-	if err := checkRequires(cfg.Requires); err != nil {
-		return nil, err
-	}
+	cfg := &Config{Mirrors: rc.Mirrors, Trust: rc.Trust}
 	for i, t := range cfg.Trust {
 		if t.Namespace == "" || t.Issuer == "" || t.Identity == "" {
 			return nil, fmt.Errorf("trust entry %d: namespace, issuer and identity are all required", i+1)
 		}
 	}
-	for name, rm := range rc.Modes {
-		if name == "" {
-			return nil, errors.New("a mode has an empty name")
-		}
-		if rm.Provider == "" {
-			return nil, fmt.Errorf("mode %q names no provider", name)
-		}
-		opts := make(map[string]string, len(rm.Options))
-		for k, v := range rm.Options {
-			s, ok := scalar(v)
-			if !ok {
-				return nil, fmt.Errorf("mode %q: option %q is not a string, number or boolean", name, k)
-			}
-			opts[k] = s
-		}
-		cfg.Modes[name] = Mode{Provider: rm.Provider, Options: opts}
-	}
-	if cfg.DefaultMode != "" {
-		if _, ok := cfg.Modes[cfg.DefaultMode]; !ok {
-			return nil, fmt.Errorf("default-mode %q is not a mode (%s)", cfg.DefaultMode, cfg.modeNames())
-		}
-	}
 	return cfg, nil
+}
+
+// MigrationGuide is the guide a migration error points at.
+const MigrationGuide = "https://github.com/blairham/chaos-lab/blob/main/docs/migrating-from-providers.md"
+
+// errMigration marks a config or flag chaos-lab no longer reads.
+var errMigration = errors.New("removed in v0.14.0")
+
+// migrationError says the config's modes, default-mode and requires are gone,
+// and writes out a backends.yaml that keeps what they chose: one backend per
+// mode, on the cluster provider the mode's provider plugin ran on, with the
+// add-ons that plugin installed. Provider options are not translated: they
+// are quoted, as comments, for the person to carry over.
+func migrationError(rc rawConfig) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "modes, default-mode and requires.providers were %s: environments come from "+
+		"backends.yaml now (%s).\n", errMigration, MigrationGuide)
+	if len(rc.Modes) == 0 {
+		b.WriteString("Delete them from the config, and give each environment a backend in backends.yaml.")
+		return errors.New(b.String())
+	}
+	b.WriteString("A backends.yaml to start from, beside your stack or in " +
+		"$XDG_CONFIG_HOME/chaos-lab/backends.yaml:\n\n")
+	if rc.DefaultMode != "" {
+		fmt.Fprintf(&b, "default: %s\n", rc.DefaultMode)
+	}
+	b.WriteString("backends:\n")
+	for _, name := range slices.Sorted(maps.Keys(rc.Modes)) {
+		m := rc.Modes[name]
+		fmt.Fprintf(&b, "  %s:\n", name)
+		fmt.Fprintf(&b, "    # was provider %s", m.Provider)
+		for _, k := range slices.Sorted(maps.Keys(m.Options)) {
+			v, _ := scalar(m.Options[k])
+			fmt.Fprintf(&b, ", %s=%s", k, v)
+		}
+		b.WriteString(": set this provider's options from its reference\n")
+		fmt.Fprintf(&b, "    cluster: {provider: %s}\n", clusterProviderFor(m.Provider))
+		b.WriteString("    addons: [{name: chaosmesh}, {name: prometheus}]\n")
+	}
+	b.WriteString("\nThen delete modes, default-mode and requires from the config, and run with " +
+		"-backend <name> instead of -mode <name>.")
+	return errors.New(b.String())
+}
+
+// clusterProviderFor is the cluster provider a provider plugin of chaos-lab
+// before v0.14.0 ran its environments on.
+func clusterProviderFor(plugin string) string {
+	switch plugin {
+	case "kind-compose":
+		return "kind"
+	default:
+		return plugin
+	}
 }
 
 // scalar spells a YAML scalar the way it was written, as near as JSON allows.
@@ -200,46 +212,4 @@ func scalar(v any) (string, bool) {
 		return strconv.FormatInt(x, 10), true
 	}
 	return "", false
-}
-
-// modeNames lists the configured modes for an error message.
-func (c *Config) modeNames() string {
-	if c == nil || len(c.Modes) == 0 {
-		return "none are configured"
-	}
-	return "configured: " + strings.Join(slices.Sorted(maps.Keys(c.Modes)), ", ")
-}
-
-// lookupMode returns the named mode, or an error that says where modes come
-// from.
-func (c *Config) lookupMode(name, path string) (Mode, error) {
-	if c == nil {
-		return Mode{}, fmt.Errorf("unknown mode %q: no config file (-config, $%s, ./%s or %s)",
-			name, ConfigEnv, configFile, filepath.Join("$XDG_CONFIG_HOME", "chaos-lab", "config.yaml"))
-	}
-	m, ok := c.Modes[name]
-	if !ok {
-		return Mode{}, fmt.Errorf("unknown mode %q in %s (%s)", name, path, c.modeNames())
-	}
-	return m, nil
-}
-
-// checkRequires refuses a required address that is not a chaos-lab provider
-// and a constraint that does not parse, naming the entry: resolving would
-// refuse them later, further from the typo.
-func checkRequires(req map[string]string) error {
-	for _, k := range slices.Sorted(maps.Keys(req)) {
-		a, err := address.Parse(k, address.Defaults{Namespace: registryNamespace})
-		if err != nil {
-			return fmt.Errorf("requires.providers: %w", err)
-		}
-		if a.Host != Name || a.Kind != providerKind {
-			return fmt.Errorf("requires.providers: %s is not a %s provider (want %s/%s/<name>)",
-				k, Name, Name, providerKind)
-		}
-		if _, err := version.ParseConstraint(req[k]); err != nil {
-			return fmt.Errorf("requires.providers: %s: %w", k, err)
-		}
-	}
-	return nil
 }

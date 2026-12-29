@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command declared-scenario declares its whole environment instead of naming a
-// compose file: two nginx replicas behind a redis they wait for, rendered by
-// the provider through sdk/go/rig. It checks the environment is the one it
-// declared (nginx serves the greeting set as an environment override, "$"
-// included), hard-kills nginx, and checks both containers came back in place
-// still serving it.
+// stack file: two nginx replicas behind a redis they wait for, rendered
+// through sdk/go/stackrender and deployed by the backend's stack engine. It
+// checks the environment is the one it declared (nginx serves the greeting
+// set as an environment override, "$" included), hard-kills nginx, and checks
+// both containers came back in place still serving it.
 //
-//	chaos-lab run -s DeclaredEnvironmentRecovery -provider kind-compose
+//	chaos-lab run -s DeclaredEnvironmentRecovery -backend local
 package main
 
 import (

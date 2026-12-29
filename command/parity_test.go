@@ -5,11 +5,14 @@ package command
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/blairham/stack-spec/backends"
 	"github.com/hashicorp/cli"
 
 	"github.com/blairham/chaos-lab/internal/runstore"
@@ -234,23 +237,23 @@ func TestParityFileErrors(t *testing.T) {
 	}
 }
 
-// The workflow's own files: the modes the check compares are the modes the
-// config defines, so neither can gain one the other lacks.
+// The workflow's own files: the backends the check compares are the backends
+// its backends.yaml defines, so neither can gain one the other lacks.
 func TestParityWorkflowFiles(t *testing.T) {
 	p, err := loadParity("../test/parity/parity.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, _, err := loadConfig("../test/parity/chaos-lab.yaml")
+	f, err := backends.Load(t.Context(), os.DirFS("../test/parity"), backends.FileName())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Modes) != len(cfg.Modes) {
-		t.Errorf("parity.yaml compares %v; the config has %s", p.Modes, cfg.modeNames())
+	if len(p.Modes) != len(f.Backends) {
+		t.Errorf("parity.yaml compares %v; backends.yaml has %v", p.Modes, slices.Sorted(maps.Keys(f.Backends)))
 	}
 	for _, m := range p.Modes {
-		if _, ok := cfg.Modes[m]; !ok {
-			t.Errorf("parity.yaml compares mode %s, which the config does not define", m)
+		if _, ok := f.Backends[m]; !ok {
+			t.Errorf("parity.yaml compares backend %s, which backends.yaml does not define", m)
 		}
 	}
 }

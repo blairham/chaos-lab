@@ -79,7 +79,7 @@ func (m *Manager) loadSpec(bridge string, s Spec) (*Loaded, error) {
 	// cold-start output.
 	env := []string{"CHAOSLAB_PLUGIN_MANIFEST=" + tmp.Name()}
 	client, err := m.start(chaos.ScenarioFamily, &chaos.ScenarioPlugin{}, chaos.DispenseKey, bridge, env,
-		bridgeStartTimeout, false)
+		bridgeStartTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}

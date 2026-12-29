@@ -72,7 +72,6 @@ func (m *Manager) loadExtension(binName, path string) (*LoadedExtension, error) 
 		path,
 		nil,
 		0,
-		false,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)

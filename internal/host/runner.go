@@ -28,22 +28,12 @@ type RunResult struct {
 	Missing []string
 	Backend Backend
 	Status  chaos.Status
-	// EnvironmentError says the environment was lost, so the run says nothing
-	// about the scenario. Status is then FAIL.
-	EnvironmentError bool
 }
 
-// StatusError is the recorded status of a run whose environment was lost.
-const StatusError = "ERROR"
-
-// StatusName is the outcome as reported and recorded: the verdict's name, or
-// ERROR when the environment was lost.
-func (r *RunResult) StatusName() string {
-	if r.EnvironmentError {
-		return StatusError
-	}
-	return chaos.StatusName(r.Status)
-}
+// StatusName is the outcome as reported and recorded: the verdict's name.
+// (Records from before v0.14.0 may also say ERROR, for a run whose provider
+// plugin died.)
+func (r *RunResult) StatusName() string { return chaos.StatusName(r.Status) }
 
 // Backend is what a scenario ran on, as far as the run got: the provider is
 // known from the start, the Target only once one was built.
@@ -78,19 +68,18 @@ type TargetFactory func(
 
 // RunOptions is everything a run needs besides the scenario's name.
 type RunOptions struct {
-	Provider        Provider
-	Params          map[string]string
-	ProviderOptions map[string]string
-	NewTarget       TargetFactory
-	WorkDir         string
-	BuiltinCaps     []string
-	Extensions      []*LoadedExtension
-	// Relaunch starts a new process of the run's provider and returns it with
-	// its close, for tearing the environment down when the provider died
-	// during the run. Nil when the provider cannot be started again.
-	Relaunch func() (Provider, func(), error)
-	Attach   bool
-	Keep     bool
+	Provider    Provider
+	Params      map[string]string
+	NewTarget   TargetFactory
+	WorkDir     string
+	BuiltinCaps []string
+	Extensions  []*LoadedExtension
+	// StackFiles, when set, are the environment to provision in place of
+	// the one the scenario declares: its stack files and its Stack are
+	// then not used.
+	StackFiles []string
+	Attach     bool
+	Keep       bool
 }
 
 // Catalog is a scenario together with the plugin binary that serves it.
@@ -126,8 +115,6 @@ func ListAll(ctx context.Context, loaded []*Loaded) []Catalog {
 //
 // When the plugin breaks off the run, Run returns BOTH a FAIL result (summary =
 // the error) and the error, so callers record the run; see collect for the rules.
-// The same goes for a provider whose process exits during the run: the run is
-// canceled at once and is an environment error (providerWatch).
 func Run(ctx context.Context, loaded []*Loaded, scenario string, opts RunOptions, sink Sink) (*RunResult, error) {
 	var b Backend
 	res, err := run(ctx, loaded, scenario, opts, sink, &b)
@@ -151,17 +138,17 @@ func run(
 	if err != nil {
 		return nil, fmt.Errorf("provider info: %w", err)
 	}
-	b.Provider, b.ProviderVersion = pinfo.GetName(), pinfo.GetVersion()
+	b.Provider, b.ProviderVersion = pinfo.Name, pinfo.Version
 
 	required := chaos.RequiredNames(info)
-	possible := append(append([]string(nil), opts.BuiltinCaps...), pinfo.GetCapabilityNames()...)
+	possible := append(append([]string(nil), opts.BuiltinCaps...), pinfo.Capabilities...)
 	for _, e := range opts.Extensions {
 		possible = append(possible, e.Info.GetProvides()...)
 	}
 	if missing := chaos.MissingCaps(required, possible); len(missing) > 0 {
 		return skipped(
 			scenario,
-			fmt.Sprintf("provider %q cannot offer required capabilities: %v", pinfo.GetName(), missing),
+			fmt.Sprintf("backend %q cannot offer required capabilities: %v", pinfo.Name, missing),
 			missing,
 		), nil
 	}
@@ -174,13 +161,8 @@ func run(
 	}
 	defer func() { _ = os.RemoveAll(sockDir) }() //nolint:errcheck // best-effort cleanup of a temp dir
 
-	watch := newProviderWatch(opts.Provider, pinfo.GetName())
-	ctx, unwatch := watch.watch(ctx)
-	defer unwatch()
 	env, teardown, err := environment(ctx, info, pinfo, opts, sink)
 	defer teardown()
-	// Before the teardown: a provider that dies in that has not lost the run.
-	defer func() { res, err = watch.blame(ctx, scenario, res, err) }()
 	if err != nil {
 		return nil, err
 	}
@@ -254,14 +236,14 @@ func skipped(scenario, why string, missing []string) *RunResult {
 // Provision is torn down too. A provider's Teardown must therefore be safe after
 // a partial or zero provision.
 func environment(
-	ctx context.Context, info *chaos.ScenarioInfo, pinfo *chaos.ProviderInfo, opts RunOptions, sink Sink,
+	ctx context.Context, info *chaos.ScenarioInfo, pinfo *ProviderInfo, opts RunOptions, sink Sink,
 ) (env *chaos.EnvironmentDescriptor, teardown func(), err error) {
 	teardown = func() {}
-	if opts.Attach || !pinfo.GetCanProvision() {
-		if !pinfo.GetCanAttach() {
-			return nil, teardown, fmt.Errorf("provider %q can neither provision nor attach", pinfo.GetName())
+	if opts.Attach || !pinfo.CanProvision {
+		if !pinfo.CanAttach {
+			return nil, teardown, fmt.Errorf("backend %q can neither provision nor attach", pinfo.Name)
 		}
-		env, err = opts.Provider.Attach(ctx, opts.ProviderOptions)
+		env, err = opts.Provider.Attach(ctx)
 		return env, teardown, err
 	}
 	runID, err := newRunID()
@@ -271,35 +253,38 @@ func environment(
 	if opts.Keep {
 		note(sink, fmt.Sprintf("--keep: environment %s will be left standing", runID))
 	} else {
-		teardown = deferTeardown(
-			ctx,
-			opts.Provider,
-			opts.Relaunch,
-			&chaos.TeardownRequest{RunId: runID, Options: opts.ProviderOptions},
-			sink,
-		)
+		teardown = deferTeardown(ctx, opts.Provider, runID, sink)
 	}
-	files, err := resolveFiles(opts.WorkDir, info.GetStackFiles())
+	declared, stackFiles := info.GetStack(), info.GetStackFiles()
+	if len(opts.StackFiles) > 0 {
+		declared, stackFiles = nil, opts.StackFiles
+	}
+	workDir, files, err := resolveFiles(opts.WorkDir, stackFiles)
 	if err != nil {
 		return nil, teardown, err
 	}
-	env, err = opts.Provider.Provision(ctx, &chaos.ProvisionRequest{
-		RunId:            runID,
-		Stack:            info.GetStack(),
+	env, err = opts.Provider.Provision(ctx, &ProvisionRequest{
+		RunID:            runID,
+		Stack:            declared,
 		EnvironmentFiles: files,
-		WorkDir:          opts.WorkDir,
-		Options:          opts.ProviderOptions,
+		WorkDir:          workDir,
 	}, sink)
 	return env, teardown, err
 }
 
-func resolveFiles(workDir string, files []string) ([]string, error) {
+// resolveFiles makes workDir (the current directory when empty) and every
+// relative file in files absolute.
+func resolveFiles(workDir string, files []string) (string, []string, error) {
 	if workDir == "" {
 		wd, err := os.Getwd()
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
 		workDir = wd
+	}
+	workDir, err := filepath.Abs(workDir)
+	if err != nil {
+		return "", nil, err
 	}
 	out := make([]string, 0, len(files))
 	for _, f := range files {
@@ -308,7 +293,7 @@ func resolveFiles(workDir string, files []string) ([]string, error) {
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return workDir, out, nil
 }
 
 // newRunID is unique per run and safe as part of a Kubernetes name: providers
@@ -460,47 +445,18 @@ const teardownTimeout = 5 * time.Minute
 // what is canceled when a run is interrupted (SIGINT), and a teardown on it
 // would fail at once and leave the environment up. A teardown error is reported
 // to the sink, never discarded: it means an environment may still be standing.
-// A provider whose process is gone is not asked: a new process of it is
-// started with relaunch, once, and asked instead, since Teardown needs only the
-// run id and the options. Without relaunch, or when that fails or the new
-// process dies too, it is reported the same way, never retried.
-func deferTeardown(
-	ctx context.Context, p Provider, relaunch func() (Provider, func(), error), req *chaos.TeardownRequest, sink Sink,
-) func() {
-	report := func(msg string) {
-		if sink != nil {
-			sink.Step(msg)
-			return
-		}
-		slog.Warn(msg)
-	}
+func deferTeardown(ctx context.Context, p Provider, runID string, sink Sink) func() {
 	return func() {
-		id := req.GetRunId()
-		if newProviderWatch(p, "").died() != nil {
-			if relaunch == nil {
-				report("the provider is gone, so environment " + id +
-					" was not torn down: it may still be up unless the provider cleans up after itself")
-				return
-			}
-			note(sink, "the provider died, so environment "+id+" is torn down by a new provider process")
-			fresh, closeFresh, err := relaunch()
-			if err != nil {
-				report(fmt.Sprintf("the provider died and could not be started again, so environment %s "+
-					"was not torn down: it may still be up: %v", id, err))
-				return
-			}
-			defer closeFresh()
-			p = fresh
-		}
-		note(sink, "tearing down environment "+id)
+		note(sink, "tearing down environment "+runID)
 		tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
 		defer cancel()
-		if err := p.Teardown(tctx, req, sink); err != nil {
-			var de *ProviderDiedError
-			if errors.As(newProviderWatch(p, "").died(), &de) {
-				err = fmt.Errorf("%w (the provider process exited: %s)", err, de.Status)
+		if err := p.Teardown(tctx, runID, sink); err != nil {
+			msg := fmt.Sprintf("teardown failed, environment %s may still be up: %v", runID, err)
+			if sink != nil {
+				sink.Step(msg)
+				return
 			}
-			report(fmt.Sprintf("teardown failed, environment %s may still be up: %v", id, err))
+			slog.Warn(msg)
 		}
 	}
 }
