@@ -39,11 +39,11 @@ and engines may themselves be registry plugins), and builds the descriptor the T
 
 The first verdict is final; a later one with a different status makes the run a FAIL. A stream with
 no verdict, an unset status, and a scenario plugin that crashes mid-run are each a FAIL. An
-environment that cannot be brought up, deployed or described is an **ERROR**: the run stops and says
-nothing about the scenario.
+environment that cannot be brought up, deployed or described is a run that could not start: it says
+nothing about the scenario, tears down what it made, and records no verdict.
 
-`chaos-lab run` exits 0 for PASS (and SKIP unless `-fail-on-skip`), 1 for FAIL, ERROR, an unknown
-status, or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
+`chaos-lab run` exits 0 for PASS (and SKIP unless `-fail-on-skip`), 1 for FAIL, an unknown status,
+or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
 
 ## Rules the design keeps
 

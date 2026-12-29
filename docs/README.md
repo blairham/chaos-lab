@@ -4,16 +4,17 @@
 
 | Doc | What it covers |
 |---|---|
-| [getting-started.md](getting-started.md) | **Start here.** Scenarios built, a run attached to a local kind cluster, a SKIP, and the history |
+| [getting-started.md](getting-started.md) | **Start here.** Scenarios built, a run on a kind cluster chaos-lab makes and deletes, a run attached to one you made, a SKIP, and the history |
+| [migrating-from-providers.md](migrating-from-providers.md) | From `-mode`, `-provider` and the provider plugins (before v0.14.0) to backends |
 
 ## Reference
 
 | Doc | What it covers |
 |---|---|
+| [reference/backends.md](reference/backends.md) | `backends.yaml`, providers, add-ons and the engine, the chaos-lab block, overrides, what a run makes and removes, attaching by name |
 | [reference/environment.md](reference/environment.md) | The environment descriptor, the `-attach` flags, capabilities, endpoints, Kafka and Redis settings, remote clusters |
-| [reference/config.md](reference/config.md) | `chaos-lab.yaml`, run modes, `requires.providers` and the lock, history, coverage and parity |
+| [reference/config.md](reference/config.md) | `chaos-lab.yaml`, plugins and the lock, history, coverage and parity, environment variables |
 | [reference/scenarios.md](reference/scenarios.md) | The Go SDK, the examples, declared environments and their knobs, other languages |
-| [reference/providers.md](reference/providers.md) | The provider SDK and contract, cleanup when something dies, providers from the registry |
 | [remote-rbac.yaml](remote-rbac.yaml) | The role chaos-lab needs on a remote cluster |
 
 ## Design
