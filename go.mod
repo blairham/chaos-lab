@@ -8,9 +8,9 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/config v1.34.2
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
-	github.com/blairham/cluster-providers v0.11.0
+	github.com/blairham/cluster-providers v0.12.0
 	github.com/blairham/cluster-providers/plugin v0.3.0
-	github.com/blairham/cluster-providers/runtime v0.3.0
+	github.com/blairham/cluster-providers/runtime v0.4.0
 	github.com/blairham/plugin-registry v0.7.0
 	github.com/blairham/stack-spec v0.9.0
 	github.com/blairham/stack-spec/plugin v0.1.0
@@ -181,7 +181,3 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v7 v7.0.1 // indirect
 )
-
-replace github.com/blairham/cluster-providers/runtime => ../cluster-providers/runtime
-
-replace github.com/blairham/cluster-providers => ../cluster-providers
