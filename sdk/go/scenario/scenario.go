@@ -56,6 +56,16 @@ const (
 	// Redis: Target.RedisSet, RedisSAdd and RedisScan. Kafka's primitives
 	// go by KafkaAdmin.
 	Redis = chaos.CapRedis
+	// KillInPlace: HardKill restarts the component's containers in place
+	// (same instance, restarts up) rather than replacing them.
+	KillInPlace = chaos.CapKillInPlace
+	// The generic faults (Target.Partition, Delay, StressCPUFault,
+	// StressMemoryFault, Pause), on any Target that offers them.
+	NetworkPartition = chaos.CapNetworkPartition
+	NetworkDelay     = chaos.CapNetworkDelay
+	CPUStress        = chaos.CapCPUStress
+	MemoryStress     = chaos.CapMemoryStress
+	Pause            = chaos.CapPause
 )
 
 // Scenario is the contract a chaos scenario implements.

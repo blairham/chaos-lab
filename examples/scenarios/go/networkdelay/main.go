@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command networkdelay-scenario adds latency to a component's outgoing
-// traffic with a Chaos Mesh NetworkChaos delay, and asserts its readiness
-// check (which calls a dependency) gets slower by at least the injected
-// latency, then fast again once reverted. Needs the chaos-mesh capability.
+// traffic with a network-delay fault, and asserts its readiness check (which
+// calls a dependency) gets slower by at least the injected latency, then fast
+// again once reverted. Needs the network-delay capability.
 //
 //	chaos-lab run -s NetworkDelayIsVisible --set component=api ...
 package main
@@ -26,7 +26,7 @@ func (networkDelay) Description() string {
 }
 
 func (networkDelay) Required() []scenario.Capability {
-	return []scenario.Capability{scenario.ChaosMesh}
+	return []scenario.Capability{scenario.NetworkDelay}
 }
 
 // latency is what is injected; a readiness check that opens one connection to
@@ -46,15 +46,12 @@ func (networkDelay) Run(ctx context.Context, t *scenario.Target) scenario.Verdic
 	if err != nil {
 		return t.Fail("baseline: %v", err)
 	}
-	h, err := t.NetworkDelay(ctx, comp, latency.String(), "5m")
+	h, err := t.Delay(ctx, comp, latency.String(), "5m")
 	if err != nil {
 		return t.Fail("delay: %v", err)
 	}
 	//nolint:errcheck // a safety net; the run reverts explicitly
 	defer func() { _ = h.Revert(context.WithoutCancel(ctx)) }()
-	if ok, werr := h.WaitInjected(ctx); werr != nil || !ok {
-		return t.Fail("the delay was not injected: %v", werr)
-	}
 	delayed, err := median(ctx, t, comp)
 	if err != nil {
 		return t.Fail("under delay: %v", err)
@@ -62,8 +59,8 @@ func (networkDelay) Run(ctx context.Context, t *scenario.Target) scenario.Verdic
 	if rerr := h.Revert(ctx); rerr != nil {
 		return t.Fail("revert: %v", rerr)
 	}
-	// Recovery is not instant: the delay leaves the pod's interface some time
-	// after Chaos Mesh lets the experiment go. Wait for it, within a bound.
+	// Recovery is not instant: the delay can leave the interface some time
+	// after the revert returns. Wait for it, within a bound.
 	var after time.Duration
 	recovered := false
 	for deadline := time.Now().Add(time.Minute); !recovered && time.Now().Before(deadline); {

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command networkpartition-scenario cuts a component off from one dependency
-// with a Chaos Mesh NetworkChaos partition, asserts the component reports
-// itself not ready while cut off, and ready again once the partition is
-// reverted. Needs the chaos-mesh capability.
+// with a network-partition fault, asserts the component reports itself not
+// ready while cut off, and ready again once the partition is reverted. Needs
+// the network-partition capability (Chaos Mesh on Kubernetes, tc on docker).
 //
 //	chaos-lab run -s NetworkPartitionRecovery --set component=api --set dependency=redis ...
 package main
@@ -25,7 +25,7 @@ func (networkPartition) Description() string {
 }
 
 func (networkPartition) Required() []scenario.Capability {
-	return []scenario.Capability{scenario.ChaosMesh}
+	return []scenario.Capability{scenario.NetworkPartition}
 }
 
 func (networkPartition) Run(ctx context.Context, t *scenario.Target) scenario.Verdict {
@@ -36,15 +36,12 @@ func (networkPartition) Run(ctx context.Context, t *scenario.Target) scenario.Ve
 	if !t.WaitForReady(ctx, comp, 200, time.Minute) {
 		return t.Fail("%s was not ready before the partition", comp)
 	}
-	h, err := t.NetworkPartitionFrom(ctx, comp, dep, "to", "5m")
+	h, err := t.Partition(ctx, comp, dep, "to", "5m")
 	if err != nil {
 		return t.Fail("partition: %v", err)
 	}
 	//nolint:errcheck // a safety net; the run reverts explicitly
 	defer func() { _ = h.Revert(context.WithoutCancel(ctx)) }()
-	if ok, err := h.WaitInjected(ctx); err != nil || !ok {
-		return t.Fail("the partition was not injected: %v", err)
-	}
 	t.Step("partitioned %s from %s", comp, dep)
 	code, ok := waitForCode(ctx, t, comp, func(c int) bool { return c != 200 }, 30*time.Second)
 	if !ok {

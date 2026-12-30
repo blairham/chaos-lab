@@ -50,7 +50,7 @@ The keys are stack-spec's ([its reference](https://github.com/blairham/stack-spe
 | Kind | Compiled in | From the plugin registry |
 | --- | --- | --- |
 | cluster provider | `kind`, `existing`, `docker` | `k3s`, `eks`, `vcluster` (the layer under `vcluster: true`) |
-| add-on | | `chaosmesh` (offers `chaos-mesh`), `prometheus` (offers `container-usage`) |
+| add-on | | `chaosmesh` (offers `chaos-mesh`, `kill-in-place`, `network-partition`, `network-delay`, `cpu-stress`, `memory-stress`), `prometheus` (offers `container-usage`) |
 | stack engine | | `k8s-rigging`, the default when a backend names none |
 
 Plugins come from `ghcr.io/blairham`, signed keyless and pinned in `chaos-lab.lock` (see

@@ -32,6 +32,11 @@ type Fixture struct {
 	// Bare is a component of one pod that nothing replaces, whose container
 	// restarts in place when it dies. Empty when the backend has none.
 	Bare string
+	// Peer is a component of one pod that serves HTTP at PeerURL, an address
+	// the Controlled component's container reaches with busybox wget. The
+	// network faults are observed between the two. Empty skips them.
+	Peer    string
+	PeerURL string
 	// Timeout bounds each wait for a state. Zero means two minutes.
 	Timeout time.Duration
 }
@@ -74,14 +79,15 @@ func Run(t *testing.T, f Fixture) {
 		f.containerUsage(t)
 	})
 	t.Run("DeletePod", func(t *testing.T) { f.deletePod(t) })
-	t.Run("HardKill/Controlled", func(t *testing.T) { f.hardKillControlled(t, has(chaos.CapChaosMesh)) })
+	t.Run("HardKill/Controlled", func(t *testing.T) { f.hardKillControlled(t, has(chaos.CapKillInPlace)) })
 	t.Run("HardKill/Bare", func(t *testing.T) {
 		if f.Bare == "" {
 			t.Skip("the backend has no bare component")
 		}
-		f.hardKillBare(t, has(chaos.CapChaosMesh))
+		f.hardKillBare(t, has(chaos.CapKillInPlace))
 	})
 	t.Run("Scale", func(t *testing.T) { f.scale(t) })
+	f.runFaults(t, info)
 }
 
 func (f Fixture) pods(ctx context.Context, t *testing.T, comp string) map[string]pod {
@@ -261,16 +267,16 @@ func (f Fixture) deletePod(t *testing.T) {
 	})
 }
 
-// HardKill of a controlled component. With Chaos Mesh the container is killed
-// in place: same UID, restarts up, ready again. Without it the pod is deleted
-// with no grace and replaced: new UID, ready.
-func (f Fixture) hardKillControlled(t *testing.T, chaosMesh bool) {
+// HardKill of a controlled component. With kill-in-place the container is
+// killed in place: same UID, restarts up, ready again. Without it the instance
+// is removed with no grace and replaced: new UID, ready.
+func (f Fixture) hardKillControlled(t *testing.T, inPlace bool) {
 	t.Helper()
 	_, before := only(t, f.nReady(t, f.Controlled, 1))
 	if _, err := f.Target.HardKill(t.Context(), &chaos.Component{Component: f.Controlled}); err != nil {
 		t.Fatalf("HardKill: %v", err)
 	}
-	if chaosMesh {
+	if inPlace {
 		f.await(t, f.Controlled, "a restart in place", restartedInPlace(t, before))
 		return
 	}
@@ -283,16 +289,16 @@ func (f Fixture) hardKillControlled(t *testing.T, chaosMesh bool) {
 	})
 }
 
-// HardKill of a bare component. With Chaos Mesh it restarts in place. Without
-// it a delete would remove the pod for good, so HardKill must refuse with
-// FailedPrecondition and leave the pod as it was.
-func (f Fixture) hardKillBare(t *testing.T, chaosMesh bool) {
+// HardKill of a bare component. With kill-in-place it restarts in place.
+// Without it a removal would lose the instance for good, so HardKill must
+// refuse with FailedPrecondition and leave it as it was.
+func (f Fixture) hardKillBare(t *testing.T, inPlace bool) {
 	t.Helper()
 	_, before := only(t, f.nReady(t, f.Bare, 1))
 	_, err := f.Target.HardKill(t.Context(), &chaos.Component{Component: f.Bare})
-	if !chaosMesh {
+	if !inPlace {
 		if status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("HardKill of a bare pod without Chaos Mesh: err = %v, want FailedPrecondition", err)
+			t.Fatalf("HardKill of a bare instance without kill-in-place: err = %v, want FailedPrecondition", err)
 		}
 		_, after := only(t, f.pods(t.Context(), t, f.Bare))
 		if after.uid != before.uid || after.restarts != before.restarts {

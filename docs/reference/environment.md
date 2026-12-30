@@ -55,6 +55,8 @@ password too, since a flag is visible to other users of the machine.
 | --- | --- |
 | `infra-fault`, `pod-scoped`, `exec`, `metrics-scrape` | always: the Target's built-ins |
 | `chaos-mesh` | Chaos Mesh's `podchaos` CRD is served **and** an available `chaos-controller-manager` Deployment is found. CRDs alone are what `helm uninstall` leaves, so they do not count |
+| `kill-in-place`, `network-partition`, `network-delay`, `cpu-stress`, `memory-stress` | `chaos-mesh` is offered: HardKill and the generic faults go through it |
+| `pause` | never: Kubernetes cannot freeze a container |
 | `container-usage` | a Prometheus that scrapes cAdvisor answered and found the environment's own containers (or `kubeletUsage`) |
 | `kafka-admin` | every broker the metadata names answered |
 | `redis` | the server (every shard's nodes, in cluster mode) answered PING |
@@ -66,6 +68,13 @@ a SKIP quoting the reason.
 **HardKill** is a Chaos Mesh container-kill of the component's pods when `chaos-mesh` is offered: the
 pods keep their names and restart in place. Without it, HardKill deletes the pods with no grace period,
 and refuses if a pod has no controller to replace it.
+
+**Generic faults** (`InjectFault`, `RevertFault`) are Chaos Mesh experiments on the component's pods:
+`network-partition` a NetworkChaos partition (from `target_component` when given), `network-delay` a
+NetworkChaos delay, `cpu-stress` and `memory-stress` a StressChaos. InjectFault returns once Chaos Mesh
+reports the experiment injected, and deletes one that does not inject; RevertFault returns once it is
+gone. A fault that is not offered is FailedPrecondition, with the same reason `TargetInfo.unavailable`
+gives.
 
 **Chaos Mesh experiments** (PodChaos, NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos,
 TimeChaos) scoped by `component` get their selectors from the descriptor, pinned to the environment's

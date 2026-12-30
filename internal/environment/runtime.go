@@ -26,6 +26,8 @@ import (
 	"github.com/blairham/cluster-providers/kind"
 	"github.com/blairham/cluster-providers/runtime"
 	"github.com/blairham/stack-spec/backends"
+
+	"github.com/blairham/chaos-lab/pkg/chaos"
 )
 
 const (
@@ -108,7 +110,11 @@ const zeroDotZero = ">= 0.0.0, < 0.1.0"
 // could satisfy is skipped with nothing stood up. Whether it does is the
 // Target's to say once the environment is up.
 var AddonCapabilities = map[string][]string{
-	"chaosmesh":  {"chaos-mesh"},
+	// Chaos Mesh, and what the kube Target delivers through it.
+	"chaosmesh": {
+		chaos.CapChaosMesh, chaos.CapKillInPlace, chaos.CapNetworkPartition, chaos.CapNetworkDelay,
+		chaos.CapCPUStress, chaos.CapMemoryStress,
+	},
 	"prometheus": {"container-usage"},
 }
 

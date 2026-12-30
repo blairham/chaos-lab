@@ -302,6 +302,18 @@ bare pods recover under their restart policy. Without Chaos Mesh, HardKill
 is a grace-0 delete and refuses (FailedPrecondition) if any pod has no controller to replace it.
 The Target never installs Chaos Mesh; a backend's `chaosmesh` add-on or the cluster's owner does.
 
+**Generic faults** (`InjectFault`, `RevertFault`, `internal/kubetarget/faults.go`, #123): the
+kinds `network-partition`, `network-delay`, `cpu-stress`, `memory-stress` and `pause`, each the
+capability of the same name, so a scenario names what it does and runs on any Target that offers it.
+The kube Target delivers the first four as Chaos Mesh experiments (NetworkChaos, StressChaos) when
+`chaos-mesh` is detected, with `kill-in-place` (HardKill's container-kill); without Chaos Mesh each
+is in `TargetInfo.unavailable` with the reason, and `pause` always is (Kubernetes cannot freeze a
+container). InjectFault returns once the experiment is injected and deletes one that is not;
+RevertFault returns once it is gone. The `chaosmesh` add-on promises the four and `kill-in-place` for the gate before
+provisioning (`AddonCapabilities`). `targettest` keys HardKill's in-place versus replacement
+expectation on `kill-in-place`, never on `chaos-mesh` or the Target's type, and checks each fault
+kind: observed when advertised, explained and refused (FailedPrecondition) when not.
+
 **Chaos Mesh experiments** (`InjectChaosMesh`, `WaitChaosInjected`, `RevertChaosMesh`): PodChaos,
 NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos and TimeChaos. With `component` (and
 `target_component`) on the request, the Target writes the selectors from the descriptor, so a fault

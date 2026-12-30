@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Blair Hamilton
 // SPDX-License-Identifier: Apache-2.0
 
-// Command cpustress-scenario burns CPU in a component's pods with a Chaos Mesh
-// StressChaos and asserts it stays ready throughout. The evidence the stress
-// ran is measured: the component's CPU, as the platform counts its containers
-// (ContainerUsage), rises by at least half a core while the stressor runs.
-// Needs chaos-mesh and container-usage.
+// Command cpustress-scenario burns CPU in a component's containers with a
+// cpu-stress fault and asserts it stays ready throughout. The evidence the
+// stress ran is measured: the component's CPU, as the platform counts its
+// containers (ContainerUsage), rises by at least half a core while the
+// stressor runs. Needs cpu-stress and container-usage.
 //
 //	chaos-lab run -s CPUStressStaysReady --set component=api ...
 package main
@@ -33,7 +33,7 @@ func (cpuStress) Description() string {
 }
 
 func (cpuStress) Required() []scenario.Capability {
-	return []scenario.Capability{scenario.ChaosMesh, scenario.ContainerUsage}
+	return []scenario.Capability{scenario.CPUStress, scenario.ContainerUsage}
 }
 
 func (cpuStress) Run(ctx context.Context, t *scenario.Target) scenario.Verdict {
@@ -49,16 +49,13 @@ func (cpuStress) Run(ctx context.Context, t *scenario.Target) scenario.Verdict {
 		return t.Fail("CPU before the stress: %v", err)
 	}
 	t.Step("%s uses %.2f cores before the stress", comp, baseline)
-	h, err := t.StressCPU(ctx, comp, 1, 100, "15m")
+	h, err := t.StressCPUFault(ctx, comp, 1, 100, "15m")
 	if err != nil {
 		return t.Fail("stress: %v", err)
 	}
 	//nolint:errcheck // a safety net; the run reverts explicitly
 	defer func() { _ = h.Revert(context.WithoutCancel(ctx)) }()
-	if ok, err := h.WaitInjected(ctx); err != nil || !ok {
-		return t.Fail("the stress was not injected: %v", err)
-	}
-	t.Step("CPU stress injected on %s (Chaos Mesh reports AllInjected)", comp)
+	t.Step("CPU stress injected on %s", comp)
 	under, err := t.CPUCores(ctx, comp, measureWindow)
 	if err != nil {
 		return t.Fail("CPU under the stress: %v", err)
