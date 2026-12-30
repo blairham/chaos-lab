@@ -93,6 +93,8 @@ github.com/blairham/cluster-providers/plugin v0.3.0 h1:XrqAFwIvdsFAaSfFtiUFdsY+G
 github.com/blairham/cluster-providers/plugin v0.3.0/go.mod h1:G7nOJLTG8MBIz94Hw8iaPnC/pGF5kzy6ajcdXWDNQP0=
 github.com/blairham/cluster-providers/runtime v0.4.0 h1:oYdE59OJFInMpOjfHOFFPV6N57nS1AheeQ64yTvKHS8=
 github.com/blairham/cluster-providers/runtime v0.4.0/go.mod h1:rb9+noO2NpjF6vLineYm4lkxYyACqxYuT9OuJ0IjOwc=
+github.com/blairham/compose-rigging v0.2.0 h1:jfZCBLmZqQaUCXqe3kbvHJpMzCXKibxO94e5BW4Pwyo=
+github.com/blairham/compose-rigging v0.2.0/go.mod h1:RFbWoZygQ0b2yVq2KW6FsvyxtGG/TQch+IAw6j6Bnbc=
 github.com/blairham/plugin-registry v0.7.0 h1:EIBj1Aj6uAiX2NEZalLSnizgOvt3fgQxJALmr6Fndfc=
 github.com/blairham/plugin-registry v0.7.0/go.mod h1:xPUQWfMaa52oDuMQU3VxshkFVyhJHHGCbARS0V/wHRo=
 github.com/blairham/stack-spec v0.9.0 h1:XVD1/pm6e6d+Y/BnaKLyY3KWKjBFwWedin19jXPyIzs=
