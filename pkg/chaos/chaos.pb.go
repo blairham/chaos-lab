@@ -3191,9 +3191,23 @@ type EnvironmentDescriptor struct {
 	// With no "prometheus" endpoint, let ContainerUsage read each node's kubelet
 	// through the API server. Off by default: it needs get on nodes/proxy, which
 	// covers every node and can run commands in any pod on it.
-	KubeletUsage  bool `protobuf:"varint,8,opt,name=kubelet_usage,json=kubeletUsage,proto3" json:"kubelet_usage,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	KubeletUsage bool `protobuf:"varint,8,opt,name=kubelet_usage,json=kubeletUsage,proto3" json:"kubelet_usage,omitempty"`
+	// A docker environment: the Docker API the environment runs on, as
+	// DOCKER_HOST spells it (unix:///path or tcp://host:port). Set, the host
+	// drives it with the docker Target instead of the kube one, and the kube
+	// fields are unused. Each component's selector is then container labels.
+	DockerHost string `protobuf:"bytes,9,opt,name=docker_host,json=dockerHost,proto3" json:"docker_host,omitempty"`
+	// The directory holding ca.pem, cert.pem and key.pem for a TLS docker_host,
+	// written 0600 by the host. Empty for a socket or a plain connection.
+	DockerCertDir string `protobuf:"bytes,10,opt,name=docker_cert_dir,json=dockerCertDir,proto3" json:"docker_cert_dir,omitempty"`
+	// Turn off the docker Target's privileged helper containers (host pid
+	// namespace, root-equivalent on that daemon). Off, HardKill replaces
+	// containers instead of killing them in place, and the faults that need a
+	// helper (network-partition, network-delay, cpu-stress, memory-stress,
+	// kill-in-place) are not offered.
+	DockerNoPrivilegedHelpers bool `protobuf:"varint,11,opt,name=docker_no_privileged_helpers,json=dockerNoPrivilegedHelpers,proto3" json:"docker_no_privileged_helpers,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *EnvironmentDescriptor) Reset() {
@@ -3278,6 +3292,27 @@ func (x *EnvironmentDescriptor) GetEndpoints() map[string]string {
 func (x *EnvironmentDescriptor) GetKubeletUsage() bool {
 	if x != nil {
 		return x.KubeletUsage
+	}
+	return false
+}
+
+func (x *EnvironmentDescriptor) GetDockerHost() string {
+	if x != nil {
+		return x.DockerHost
+	}
+	return ""
+}
+
+func (x *EnvironmentDescriptor) GetDockerCertDir() string {
+	if x != nil {
+		return x.DockerCertDir
+	}
+	return ""
+}
+
+func (x *EnvironmentDescriptor) GetDockerNoPrivilegedHelpers() bool {
+	if x != nil {
+		return x.DockerNoPrivilegedHelpers
 	}
 	return false
 }
@@ -3630,7 +3665,7 @@ const file_chaos_proto_rawDesc = "" +
 	"\vFaultHandle\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1c\n" +
-	"\tcomponent\x18\x03 \x01(\tR\tcomponent\"\x92\x04\n" +
+	"\tcomponent\x18\x03 \x01(\tR\tcomponent\"\x9c\x05\n" +
 	"\x15EnvironmentDescriptor\x12!\n" +
 	"\fkube_context\x18\x01 \x01(\tR\vkubeContext\x12\x1e\n" +
 	"\n" +
@@ -3643,7 +3678,12 @@ const file_chaos_proto_rawDesc = "" +
 	"\x10capability_names\x18\x05 \x03(\tR\x0fcapabilityNames\x12\x14\n" +
 	"\x05label\x18\x06 \x01(\tR\x05label\x12L\n" +
 	"\tendpoints\x18\a \x03(\v2..chaoslab.EnvironmentDescriptor.EndpointsEntryR\tendpoints\x12#\n" +
-	"\rkubelet_usage\x18\b \x01(\bR\fkubeletUsage\x1aU\n" +
+	"\rkubelet_usage\x18\b \x01(\bR\fkubeletUsage\x12\x1f\n" +
+	"\vdocker_host\x18\t \x01(\tR\n" +
+	"dockerHost\x12&\n" +
+	"\x0fdocker_cert_dir\x18\n" +
+	" \x01(\tR\rdockerCertDir\x12?\n" +
+	"\x1cdocker_no_privileged_helpers\x18\v \x01(\bR\x19dockerNoPrivilegedHelpers\x1aU\n" +
 	"\x0fComponentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
 	"\x05value\x18\x02 \x01(\v2\x16.chaoslab.ComponentRefR\x05value:\x028\x01\x1a<\n" +

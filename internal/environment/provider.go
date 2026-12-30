@@ -20,19 +20,11 @@ import (
 	"github.com/blairham/stack-spec/engine"
 	"github.com/blairham/stack-spec/stack"
 
+	"github.com/blairham/chaos-lab/internal/dockertarget"
 	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/pkg/chaos"
 	"github.com/blairham/chaos-lab/sdk/go/stackrender"
 )
-
-// DockerTargetIssue is where the docker Target is tracked: until it lands,
-// a backend whose provider makes docker sessions is refused.
-const DockerTargetIssue = "https://github.com/blairham/chaos-lab/issues/112"
-
-// ErrDockerSession is a backend whose sessions are a Docker API rather than a
-// Kubernetes cluster: chaos-lab's only Target is the kube one.
-var ErrDockerSession = errors.New("no docker Target yet: chaos-lab runs scenarios on Kubernetes backends only (" +
-	DockerTargetIssue + ")")
 
 // Provider is a backend as the runner's environment provider. Provision
 // brings the backend's cluster up through the runtime, deploys the
@@ -59,16 +51,14 @@ type run struct {
 	ref engine.Ref
 	// dir holds the descriptor's kubeconfig.
 	dir string
+	// desc is the descriptor this run's environment was described as.
+	desc *chaos.EnvironmentDescriptor
 	// deployed says the engine was asked to bring the stack up.
 	deployed bool
 }
 
-// NewProvider returns the provider for a resolved backend. A backend whose
-// provider makes docker sessions is ErrDockerSession.
+// NewProvider returns the provider for a resolved backend.
 func NewProvider(rt *Runtime, res *backends.Resolved) (*Provider, error) {
-	if res.Session.Value == backends.SessionDocker {
-		return nil, fmt.Errorf("backend %s: %w", backendLabel(res), ErrDockerSession)
-	}
 	b := Block{}
 	if v, ok := res.Blocks[BlockName].(*Block); ok && v != nil {
 		b = *v
@@ -135,6 +125,15 @@ func (p *Provider) Info(context.Context) (*host.ProviderInfo, error) {
 	if p.block.Prometheus != "" {
 		add(chaos.CapContainerUsage)
 	}
+	if p.docker() {
+		// What the docker Target may detect; it says once it is up.
+		add(dockertarget.BuiltinCaps...)
+		for _, c := range dockertarget.DetectedCaps {
+			if !p.block.Docker.helpersOff() || !slices.Contains(dockertarget.HelperCaps, c) {
+				add(c)
+			}
+		}
+	}
 	return &host.ProviderInfo{
 		Name:         p.resolved.Provider.Value,
 		Capabilities: caps,
@@ -184,7 +183,7 @@ func (p *Provider) Provision(
 	if r.dir, err = os.MkdirTemp("", "chaos-lab-env-"); err != nil {
 		return nil, err
 	}
-	return describe(ctx, describeInput{
+	return p.describe(ctx, r, describeInput{
 		env: env, eng: eng, ref: r.ref, dir: r.dir, label: p.label, components: components,
 		prometheus: p.block.Prometheus,
 	})
@@ -209,12 +208,49 @@ func (p *Provider) Attach(ctx context.Context) (*chaos.EnvironmentDescriptor, er
 	if err != nil {
 		return nil, errors.Join(err, env.Close())
 	}
+	r := &run{env: env, eng: eng, ref: p.attachRef, dir: dir}
 	p.mu.Lock()
-	p.runs[""] = &run{env: env, eng: eng, ref: p.attachRef, dir: dir}
+	p.runs[""] = r
 	p.mu.Unlock()
-	return describe(ctx, describeInput{
+	return p.describe(ctx, r, describeInput{
 		env: env, eng: eng, ref: p.attachRef, dir: dir, label: p.label, prometheus: p.block.Prometheus,
 	})
+}
+
+// describe describes a run's environment, by its session's kind, and
+// remembers the descriptor for DockerServices.
+func (p *Provider) describe(ctx context.Context, r *run, in describeInput) (*chaos.EnvironmentDescriptor, error) {
+	var desc *chaos.EnvironmentDescriptor
+	var err error
+	if p.docker() {
+		desc, err = describeDocker(ctx, in, p.block.Docker.helpersOff())
+	} else {
+		desc, err = describe(ctx, in)
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	r.desc = desc
+	p.mu.Unlock()
+	return desc, nil
+}
+
+// docker is whether the backend's provider makes docker sessions.
+func (p *Provider) docker() bool { return p.resolved.Session.Value == backends.SessionDocker }
+
+// DockerServices is the engine's service operations for the environment
+// env describes, for the docker Target: nil when no run of this provider
+// described it.
+func (p *Provider) DockerServices(env *chaos.EnvironmentDescriptor) dockertarget.Services {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, r := range p.runs {
+		if r.desc == env && r.env != nil {
+			return dockerServices{eng: r.eng, sess: r.env.Session, ref: r.ref}
+		}
+	}
+	return nil
 }
 
 // Teardown removes what Provision made for runID: the stack, then the

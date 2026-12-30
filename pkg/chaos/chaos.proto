@@ -571,6 +571,20 @@ message EnvironmentDescriptor {
   // through the API server. Off by default: it needs get on nodes/proxy, which
   // covers every node and can run commands in any pod on it.
   bool kubelet_usage = 8;
+  // A docker environment: the Docker API the environment runs on, as
+  // DOCKER_HOST spells it (unix:///path or tcp://host:port). Set, the host
+  // drives it with the docker Target instead of the kube one, and the kube
+  // fields are unused. Each component's selector is then container labels.
+  string docker_host = 9;
+  // The directory holding ca.pem, cert.pem and key.pem for a TLS docker_host,
+  // written 0600 by the host. Empty for a socket or a plain connection.
+  string docker_cert_dir = 10;
+  // Turn off the docker Target's privileged helper containers (host pid
+  // namespace, root-equivalent on that daemon). Off, HardKill replaces
+  // containers instead of killing them in place, and the faults that need a
+  // helper (network-partition, network-delay, cpu-stress, memory-stress,
+  // kill-in-place) are not offered.
+  bool docker_no_privileged_helpers = 11;
 }
 
 message ComponentRef {

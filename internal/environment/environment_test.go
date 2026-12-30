@@ -4,8 +4,10 @@
 package environment
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -51,20 +53,67 @@ func TestTeardownRemovesOnlyWhatTheRunCreated(t *testing.T) {
 	}
 }
 
-// A backend whose provider makes docker sessions is refused until the docker
-// Target exists, with the issue that tracks it.
-func TestDockerBackendIsRefused(t *testing.T) {
+// A docker backend promises what the docker Target can offer, for the gate
+// before provisioning: the helper-based faults only while its privileged
+// helpers are on; pause always, as the Engine API does it.
+func TestDockerBackendPromisesTheDockerTargetsCapabilities(t *testing.T) {
+	off := false
+	for _, tc := range []struct {
+		helpers *bool
+		name    string
+		want    bool
+	}{{name: "default", want: true}, {name: "off", helpers: &off}} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := &backends.Resolved{
+				Provider: backends.Value[string]{Value: "docker"},
+				Session:  backends.Value[backends.SessionKind]{Value: backends.SessionDocker},
+				Blocks:   map[string]any{BlockName: &Block{Docker: DockerBlock{PrivilegedHelpers: tc.helpers}}},
+			}
+			p, err := NewProvider(nil, res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := p.Info(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(info.Capabilities, chaos.CapPause) {
+				t.Errorf("capabilities %v lack pause", info.Capabilities)
+			}
+			for _, c := range []string{chaos.CapKillInPlace, chaos.CapNetworkPartition, chaos.CapCPUStress} {
+				if got := slices.Contains(info.Capabilities, c); got != tc.want {
+					t.Errorf("%s promised = %v, want %v (capabilities %v)", c, got, tc.want, info.Capabilities)
+				}
+			}
+		})
+	}
 	res := &backends.Resolved{
-		Provider: backends.Value[string]{Value: "docker"},
-		Session:  backends.Value[backends.SessionKind]{Value: backends.SessionDocker},
+		Provider: backends.Value[string]{Value: "kind"},
+		Session:  backends.Value[backends.SessionKind]{Value: backends.SessionKubernetes},
 	}
-	_, err := NewProvider(nil, res)
-	if !errors.Is(err, ErrDockerSession) || !strings.Contains(err.Error(), DockerTargetIssue) {
-		t.Fatalf("err = %v, want ErrDockerSession naming %s", err, DockerTargetIssue)
-	}
-	res.Session.Value = backends.SessionKubernetes
-	if _, err := NewProvider(nil, res); err != nil {
+	p, err := NewProvider(nil, res)
+	if err != nil {
 		t.Fatalf("a Kubernetes backend: %v", err)
+	}
+	info, err := p.Info(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(info.Capabilities, chaos.CapPause) {
+		t.Errorf("a Kubernetes backend promises pause: %v", info.Capabilities)
+	}
+}
+
+// A docker component's selector is the engine's labels for the
+// environment, its owner when it has one, and the service.
+func TestDockerSelector(t *testing.T) {
+	got := dockerSelector(engine.Ref{Name: "run-1", Owner: Owner}, "web")
+	want := map[string]string{composeLabelEnv: "run-1", composeLabelOwner: Owner, composeLabelSvc: "web"}
+	if !maps.Equal(got, want) {
+		t.Errorf("selector = %v, want %v", got, want)
+	}
+	if got := dockerSelector(engine.Ref{Name: "shop"}, "api"); len(got) != 2 {
+		t.Errorf("an attached environment's selector = %v, want no owner", got)
 	}
 }
 
