@@ -41,6 +41,7 @@ The Target's helpers, by kind:
 | --- | --- |
 | Pods | `Pods`, `PodStatuses`, `WaitForReady`, `HTTPReady`, `HTTPRequest`, `PodHTTPRequest`, `Exec`, `LogLinesSince`, `PodLogLinesSince`, `WaitForLog` |
 | Faults | `HardKill`, `DeletePod`, `GracefulStop`, `Scale`, `WipePaths` |
+| Generic faults | `Partition`, `Delay`, `StressCPUFault`, `StressMemoryFault`, `Pause`, and `InjectFault`; each needs the capability of its kind (`network-partition`, `network-delay`, `cpu-stress`, `memory-stress`, `pause`) and runs on any Target that offers it |
 | Chaos Mesh | `PodKill`, `PodFailure`, `NetworkPartition`, `NetworkPartitionFrom`, `NetworkDelay`, `NetworkLoss`, `StressCPU`, `StressMemory`, `IOFault`, and `InjectChaosMesh`/`InjectChaosMeshOn` for any experiment |
 | Usage | `ContainerUsage`, `CPUCores` |
 | Kafka | `ProduceKafka`, `CreateTopics`, `DeleteTopics`, `ConsumeKafkaSince`, `KafkaBootstrap` |
@@ -54,10 +55,10 @@ builds them into `bin/plugins/`.
 | --- | --- | --- |
 | `HardKillRecovery` | `infra-fault` | the pods restarted in place or were replaced, and answer ready again |
 | `DeclaredEnvironmentRecovery` | `infra-fault` | the same, on an environment the scenario declares |
-| `NetworkPartitionRecovery` | `chaos-mesh` | 503 while cut off from a dependency, ready again after |
-| `NetworkDelayIsVisible` | `chaos-mesh` | readiness slows by the injected latency |
+| `NetworkPartitionRecovery` | `network-partition` | 503 while cut off from a dependency, ready again after |
+| `NetworkDelayIsVisible` | `network-delay` | readiness slows by the injected latency |
 | `DiskFaultRecovery` | `chaos-mesh` | writes refused while reads go on |
-| `CPUStressStaysReady` | `chaos-mesh`, `container-usage` | the component's CPU rises by half a core or more, and it stays ready |
+| `CPUStressStaysReady` | `cpu-stress`, `container-usage` | the component's CPU rises by half a core or more, and it stays ready |
 | `DependencyOutageDegrades` | `chaos-mesh` | it stays ready with one field of its answer null, then recovers |
 | `DependencyOutageDuration` | `chaos-mesh` | each restart and observed change, timed from the cut |
 | `KafkaRoundTrip` | `kafka-admin` | a produced record is found by consuming |

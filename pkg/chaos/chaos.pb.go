@@ -2984,6 +2984,190 @@ func (x *ChaosMeshHandle) GetRenderedYaml() string {
 	return ""
 }
 
+// FaultReq is one generic fault on a component's instances. Fields that do
+// not apply to the kind are ignored.
+type FaultReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// network-partition, network-delay, cpu-stress, memory-stress or pause.
+	Kind      string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Component string `protobuf:"bytes,2,opt,name=component,proto3" json:"component,omitempty"`
+	// network-partition: the component on the other side of the cut. Empty
+	// cuts all of the component's traffic.
+	TargetComponent string `protobuf:"bytes,3,opt,name=target_component,json=targetComponent,proto3" json:"target_component,omitempty"`
+	// network-partition: "to" (the component's traffic to the other side),
+	// "from" (the other side's traffic to it) or "both", the default.
+	Direction string `protobuf:"bytes,4,opt,name=direction,proto3" json:"direction,omitempty"`
+	// network-delay: the latency added to the component's outgoing traffic, as
+	// a Go duration ("250ms").
+	Latency string `protobuf:"bytes,5,opt,name=latency,proto3" json:"latency,omitempty"`
+	// cpu-stress and memory-stress: stressor processes per instance (default 1).
+	Workers int32 `protobuf:"varint,6,opt,name=workers,proto3" json:"workers,omitempty"`
+	// cpu-stress: the percentage of one CPU each worker burns (default 100).
+	Load int32 `protobuf:"varint,7,opt,name=load,proto3" json:"load,omitempty"`
+	// memory-stress: the memory each worker holds, as "256MB" or "1GB".
+	Size string `protobuf:"bytes,8,opt,name=size,proto3" json:"size,omitempty"`
+	// A bound after which the Target may revert the fault on its own, as a Go
+	// duration; empty means until RevertFault.
+	Duration      string `protobuf:"bytes,9,opt,name=duration,proto3" json:"duration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FaultReq) Reset() {
+	*x = FaultReq{}
+	mi := &file_chaos_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FaultReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FaultReq) ProtoMessage() {}
+
+func (x *FaultReq) ProtoReflect() protoreflect.Message {
+	mi := &file_chaos_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FaultReq.ProtoReflect.Descriptor instead.
+func (*FaultReq) Descriptor() ([]byte, []int) {
+	return file_chaos_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *FaultReq) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *FaultReq) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
+}
+
+func (x *FaultReq) GetTargetComponent() string {
+	if x != nil {
+		return x.TargetComponent
+	}
+	return ""
+}
+
+func (x *FaultReq) GetDirection() string {
+	if x != nil {
+		return x.Direction
+	}
+	return ""
+}
+
+func (x *FaultReq) GetLatency() string {
+	if x != nil {
+		return x.Latency
+	}
+	return ""
+}
+
+func (x *FaultReq) GetWorkers() int32 {
+	if x != nil {
+		return x.Workers
+	}
+	return 0
+}
+
+func (x *FaultReq) GetLoad() int32 {
+	if x != nil {
+		return x.Load
+	}
+	return 0
+}
+
+func (x *FaultReq) GetSize() string {
+	if x != nil {
+		return x.Size
+	}
+	return ""
+}
+
+func (x *FaultReq) GetDuration() string {
+	if x != nil {
+		return x.Duration
+	}
+	return ""
+}
+
+// FaultHandle names an injected fault for RevertFault. id is the Target's
+// own; scenarios only pass it back.
+type FaultHandle struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Component     string                 `protobuf:"bytes,3,opt,name=component,proto3" json:"component,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FaultHandle) Reset() {
+	*x = FaultHandle{}
+	mi := &file_chaos_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FaultHandle) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FaultHandle) ProtoMessage() {}
+
+func (x *FaultHandle) ProtoReflect() protoreflect.Message {
+	mi := &file_chaos_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FaultHandle.ProtoReflect.Descriptor instead.
+func (*FaultHandle) Descriptor() ([]byte, []int) {
+	return file_chaos_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *FaultHandle) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *FaultHandle) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *FaultHandle) GetComponent() string {
+	if x != nil {
+		return x.Component
+	}
+	return ""
+}
+
 type EnvironmentDescriptor struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Always explicit: the host never falls back to the current context.
@@ -3014,7 +3198,7 @@ type EnvironmentDescriptor struct {
 
 func (x *EnvironmentDescriptor) Reset() {
 	*x = EnvironmentDescriptor{}
-	mi := &file_chaos_proto_msgTypes[47]
+	mi := &file_chaos_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3026,7 +3210,7 @@ func (x *EnvironmentDescriptor) String() string {
 func (*EnvironmentDescriptor) ProtoMessage() {}
 
 func (x *EnvironmentDescriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_chaos_proto_msgTypes[47]
+	mi := &file_chaos_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3039,7 +3223,7 @@ func (x *EnvironmentDescriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvironmentDescriptor.ProtoReflect.Descriptor instead.
 func (*EnvironmentDescriptor) Descriptor() ([]byte, []int) {
-	return file_chaos_proto_rawDescGZIP(), []int{47}
+	return file_chaos_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *EnvironmentDescriptor) GetKubeContext() string {
@@ -3126,7 +3310,7 @@ type ComponentRef struct {
 
 func (x *ComponentRef) Reset() {
 	*x = ComponentRef{}
-	mi := &file_chaos_proto_msgTypes[48]
+	mi := &file_chaos_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3138,7 +3322,7 @@ func (x *ComponentRef) String() string {
 func (*ComponentRef) ProtoMessage() {}
 
 func (x *ComponentRef) ProtoReflect() protoreflect.Message {
-	mi := &file_chaos_proto_msgTypes[48]
+	mi := &file_chaos_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3151,7 +3335,7 @@ func (x *ComponentRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComponentRef.ProtoReflect.Descriptor instead.
 func (*ComponentRef) Descriptor() ([]byte, []int) {
-	return file_chaos_proto_rawDescGZIP(), []int{48}
+	return file_chaos_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ComponentRef) GetSelector() map[string]string {
@@ -3432,7 +3616,21 @@ const file_chaos_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12#\n" +
-	"\rrendered_yaml\x18\x04 \x01(\tR\frenderedYaml\"\x92\x04\n" +
+	"\rrendered_yaml\x18\x04 \x01(\tR\frenderedYaml\"\xfd\x01\n" +
+	"\bFaultReq\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
+	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12)\n" +
+	"\x10target_component\x18\x03 \x01(\tR\x0ftargetComponent\x12\x1c\n" +
+	"\tdirection\x18\x04 \x01(\tR\tdirection\x12\x18\n" +
+	"\alatency\x18\x05 \x01(\tR\alatency\x12\x18\n" +
+	"\aworkers\x18\x06 \x01(\x05R\aworkers\x12\x12\n" +
+	"\x04load\x18\a \x01(\x05R\x04load\x12\x12\n" +
+	"\x04size\x18\b \x01(\tR\x04size\x12\x1a\n" +
+	"\bduration\x18\t \x01(\tR\bduration\"O\n" +
+	"\vFaultHandle\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1c\n" +
+	"\tcomponent\x18\x03 \x01(\tR\tcomponent\"\x92\x04\n" +
 	"\x15EnvironmentDescriptor\x12!\n" +
 	"\fkube_context\x18\x01 \x01(\tR\vkubeContext\x12\x1e\n" +
 	"\n" +
@@ -3484,7 +3682,7 @@ const file_chaos_proto_rawDesc = "" +
 	"\bScenario\x12/\n" +
 	"\x04List\x12\x0f.chaoslab.Empty\x1a\x16.chaoslab.ScenarioList\x12=\n" +
 	"\bDescribe\x12\x19.chaoslab.DescribeRequest\x1a\x16.chaoslab.ScenarioInfo\x121\n" +
-	"\x03Run\x12\x14.chaoslab.RunRequest\x1a\x12.chaoslab.RunEvent0\x012\xfc\v\n" +
+	"\x03Run\x12\x14.chaoslab.RunRequest\x1a\x12.chaoslab.RunEvent0\x012\xed\f\n" +
 	"\x06Target\x12-\n" +
 	"\x04Info\x12\x0f.chaoslab.Empty\x1a\x14.chaoslab.TargetInfo\x124\n" +
 	"\tHttpReady\x12\x13.chaoslab.Component\x1a\x12.chaoslab.HttpCode\x124\n" +
@@ -3503,7 +3701,9 @@ const file_chaos_proto_rawDesc = "" +
 	"\x03Ext\x12\x10.chaoslab.ExtReq\x1a\x11.chaoslab.ExtResp\x12D\n" +
 	"\x0fInjectChaosMesh\x12\x16.chaoslab.ChaosMeshReq\x1a\x19.chaoslab.ChaosMeshHandle\x12C\n" +
 	"\x11WaitChaosInjected\x12\x19.chaoslab.ChaosMeshHandle\x1a\x13.chaoslab.BoolReply\x12=\n" +
-	"\x0fRevertChaosMesh\x12\x19.chaoslab.ChaosMeshHandle\x1a\x0f.chaoslab.Empty\x12:\n" +
+	"\x0fRevertChaosMesh\x12\x19.chaoslab.ChaosMeshHandle\x1a\x0f.chaoslab.Empty\x128\n" +
+	"\vInjectFault\x12\x12.chaoslab.FaultReq\x1a\x15.chaoslab.FaultHandle\x125\n" +
+	"\vRevertFault\x12\x15.chaoslab.FaultHandle\x1a\x0f.chaoslab.Empty\x12:\n" +
 	"\fProduceKafka\x12\x19.chaoslab.KafkaProduceReq\x1a\x0f.chaoslab.Empty\x12:\n" +
 	"\fCreateTopics\x12\x19.chaoslab.CreateTopicsReq\x1a\x0f.chaoslab.Empty\x12:\n" +
 	"\fDeleteTopics\x12\x19.chaoslab.DeleteTopicsReq\x1a\x0f.chaoslab.Empty\x12C\n" +
@@ -3530,7 +3730,7 @@ func file_chaos_proto_rawDescGZIP() []byte {
 }
 
 var file_chaos_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_chaos_proto_msgTypes = make([]protoimpl.MessageInfo, 62)
+var file_chaos_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_chaos_proto_goTypes = []any{
 	(Capability)(0),               // 0: chaoslab.Capability
 	(Status)(0),                   // 1: chaoslab.Status
@@ -3581,48 +3781,50 @@ var file_chaos_proto_goTypes = []any{
 	(*ContainerUsageReply)(nil),   // 46: chaoslab.ContainerUsageReply
 	(*ChaosMeshReq)(nil),          // 47: chaoslab.ChaosMeshReq
 	(*ChaosMeshHandle)(nil),       // 48: chaoslab.ChaosMeshHandle
-	(*EnvironmentDescriptor)(nil), // 49: chaoslab.EnvironmentDescriptor
-	(*ComponentRef)(nil),          // 50: chaoslab.ComponentRef
-	nil,                           // 51: chaoslab.Stack.KnobsEntry
-	nil,                           // 52: chaoslab.Stack.EnvOverridesEntry
-	nil,                           // 53: chaoslab.EnvOverride.EnvEntry
-	nil,                           // 54: chaoslab.RunRequest.ParamsEntry
-	nil,                           // 55: chaoslab.TargetInfo.UnavailableEntry
-	nil,                           // 56: chaoslab.HttpReq.HeadersEntry
-	nil,                           // 57: chaoslab.HttpResp.HeadersEntry
-	nil,                           // 58: chaoslab.KafkaProduceReq.HeadersEntry
-	nil,                           // 59: chaoslab.PodMetricReq.LabelsEntry
-	nil,                           // 60: chaoslab.PodMetricReply.ValuesEntry
-	nil,                           // 61: chaoslab.EnvironmentDescriptor.ComponentsEntry
-	nil,                           // 62: chaoslab.EnvironmentDescriptor.EndpointsEntry
-	nil,                           // 63: chaoslab.ComponentRef.SelectorEntry
+	(*FaultReq)(nil),              // 49: chaoslab.FaultReq
+	(*FaultHandle)(nil),           // 50: chaoslab.FaultHandle
+	(*EnvironmentDescriptor)(nil), // 51: chaoslab.EnvironmentDescriptor
+	(*ComponentRef)(nil),          // 52: chaoslab.ComponentRef
+	nil,                           // 53: chaoslab.Stack.KnobsEntry
+	nil,                           // 54: chaoslab.Stack.EnvOverridesEntry
+	nil,                           // 55: chaoslab.EnvOverride.EnvEntry
+	nil,                           // 56: chaoslab.RunRequest.ParamsEntry
+	nil,                           // 57: chaoslab.TargetInfo.UnavailableEntry
+	nil,                           // 58: chaoslab.HttpReq.HeadersEntry
+	nil,                           // 59: chaoslab.HttpResp.HeadersEntry
+	nil,                           // 60: chaoslab.KafkaProduceReq.HeadersEntry
+	nil,                           // 61: chaoslab.PodMetricReq.LabelsEntry
+	nil,                           // 62: chaoslab.PodMetricReply.ValuesEntry
+	nil,                           // 63: chaoslab.EnvironmentDescriptor.ComponentsEntry
+	nil,                           // 64: chaoslab.EnvironmentDescriptor.EndpointsEntry
+	nil,                           // 65: chaoslab.ComponentRef.SelectorEntry
 }
 var file_chaos_proto_depIdxs = []int32{
-	51, // 0: chaoslab.Stack.knobs:type_name -> chaoslab.Stack.KnobsEntry
-	52, // 1: chaoslab.Stack.env_overrides:type_name -> chaoslab.Stack.EnvOverridesEntry
-	53, // 2: chaoslab.EnvOverride.env:type_name -> chaoslab.EnvOverride.EnvEntry
+	53, // 0: chaoslab.Stack.knobs:type_name -> chaoslab.Stack.KnobsEntry
+	54, // 1: chaoslab.Stack.env_overrides:type_name -> chaoslab.Stack.EnvOverridesEntry
+	55, // 2: chaoslab.EnvOverride.env:type_name -> chaoslab.EnvOverride.EnvEntry
 	14, // 3: chaoslab.ScenarioList.scenarios:type_name -> chaoslab.ScenarioInfo
 	0,  // 4: chaoslab.ScenarioInfo.required:type_name -> chaoslab.Capability
 	10, // 5: chaoslab.ScenarioInfo.stack:type_name -> chaoslab.Stack
-	54, // 6: chaoslab.RunRequest.params:type_name -> chaoslab.RunRequest.ParamsEntry
+	56, // 6: chaoslab.RunRequest.params:type_name -> chaoslab.RunRequest.ParamsEntry
 	17, // 7: chaoslab.RunEvent.step:type_name -> chaoslab.Step
 	18, // 8: chaoslab.RunEvent.log:type_name -> chaoslab.LogLine
 	19, // 9: chaoslab.RunEvent.verdict:type_name -> chaoslab.Verdict
 	1,  // 10: chaoslab.Verdict.status:type_name -> chaoslab.Status
 	0,  // 11: chaoslab.TargetInfo.capabilities:type_name -> chaoslab.Capability
-	55, // 12: chaoslab.TargetInfo.unavailable:type_name -> chaoslab.TargetInfo.UnavailableEntry
-	56, // 13: chaoslab.HttpReq.headers:type_name -> chaoslab.HttpReq.HeadersEntry
-	57, // 14: chaoslab.HttpResp.headers:type_name -> chaoslab.HttpResp.HeadersEntry
+	57, // 12: chaoslab.TargetInfo.unavailable:type_name -> chaoslab.TargetInfo.UnavailableEntry
+	58, // 13: chaoslab.HttpReq.headers:type_name -> chaoslab.HttpReq.HeadersEntry
+	59, // 14: chaoslab.HttpResp.headers:type_name -> chaoslab.HttpResp.HeadersEntry
 	28, // 15: chaoslab.PodList.statuses:type_name -> chaoslab.PodStatus
-	58, // 16: chaoslab.KafkaProduceReq.headers:type_name -> chaoslab.KafkaProduceReq.HeadersEntry
-	59, // 17: chaoslab.PodMetricReq.labels:type_name -> chaoslab.PodMetricReq.LabelsEntry
-	60, // 18: chaoslab.PodMetricReply.values:type_name -> chaoslab.PodMetricReply.ValuesEntry
+	60, // 16: chaoslab.KafkaProduceReq.headers:type_name -> chaoslab.KafkaProduceReq.HeadersEntry
+	61, // 17: chaoslab.PodMetricReq.labels:type_name -> chaoslab.PodMetricReq.LabelsEntry
+	62, // 18: chaoslab.PodMetricReply.values:type_name -> chaoslab.PodMetricReply.ValuesEntry
 	45, // 19: chaoslab.ContainerUsageReply.containers:type_name -> chaoslab.ContainerUsage
-	61, // 20: chaoslab.EnvironmentDescriptor.components:type_name -> chaoslab.EnvironmentDescriptor.ComponentsEntry
-	62, // 21: chaoslab.EnvironmentDescriptor.endpoints:type_name -> chaoslab.EnvironmentDescriptor.EndpointsEntry
-	63, // 22: chaoslab.ComponentRef.selector:type_name -> chaoslab.ComponentRef.SelectorEntry
+	63, // 20: chaoslab.EnvironmentDescriptor.components:type_name -> chaoslab.EnvironmentDescriptor.ComponentsEntry
+	64, // 21: chaoslab.EnvironmentDescriptor.endpoints:type_name -> chaoslab.EnvironmentDescriptor.EndpointsEntry
+	65, // 22: chaoslab.ComponentRef.selector:type_name -> chaoslab.ComponentRef.SelectorEntry
 	11, // 23: chaoslab.Stack.EnvOverridesEntry.value:type_name -> chaoslab.EnvOverride
-	50, // 24: chaoslab.EnvironmentDescriptor.ComponentsEntry.value:type_name -> chaoslab.ComponentRef
+	52, // 24: chaoslab.EnvironmentDescriptor.ComponentsEntry.value:type_name -> chaoslab.ComponentRef
 	2,  // 25: chaoslab.Scenario.List:input_type -> chaoslab.Empty
 	13, // 26: chaoslab.Scenario.Describe:input_type -> chaoslab.DescribeRequest
 	15, // 27: chaoslab.Scenario.Run:input_type -> chaoslab.RunRequest
@@ -3644,51 +3846,55 @@ var file_chaos_proto_depIdxs = []int32{
 	47, // 43: chaoslab.Target.InjectChaosMesh:input_type -> chaoslab.ChaosMeshReq
 	48, // 44: chaoslab.Target.WaitChaosInjected:input_type -> chaoslab.ChaosMeshHandle
 	48, // 45: chaoslab.Target.RevertChaosMesh:input_type -> chaoslab.ChaosMeshHandle
-	33, // 46: chaoslab.Target.ProduceKafka:input_type -> chaoslab.KafkaProduceReq
-	34, // 47: chaoslab.Target.CreateTopics:input_type -> chaoslab.CreateTopicsReq
-	35, // 48: chaoslab.Target.DeleteTopics:input_type -> chaoslab.DeleteTopicsReq
-	36, // 49: chaoslab.Target.ConsumeKafkaSince:input_type -> chaoslab.KafkaConsumeReq
-	2,  // 50: chaoslab.Target.KafkaBootstrap:input_type -> chaoslab.Empty
-	37, // 51: chaoslab.Target.RedisSet:input_type -> chaoslab.RedisKV
-	37, // 52: chaoslab.Target.RedisSAdd:input_type -> chaoslab.RedisKV
-	38, // 53: chaoslab.Target.RedisScan:input_type -> chaoslab.RedisPattern
-	40, // 54: chaoslab.Target.Exec:input_type -> chaoslab.ExecReq
-	2,  // 55: chaoslab.Extension.DescribeExtension:input_type -> chaoslab.Empty
-	6,  // 56: chaoslab.Extension.Call:input_type -> chaoslab.ExtCallReq
-	12, // 57: chaoslab.Scenario.List:output_type -> chaoslab.ScenarioList
-	14, // 58: chaoslab.Scenario.Describe:output_type -> chaoslab.ScenarioInfo
-	16, // 59: chaoslab.Scenario.Run:output_type -> chaoslab.RunEvent
-	20, // 60: chaoslab.Target.Info:output_type -> chaoslab.TargetInfo
-	22, // 61: chaoslab.Target.HttpReady:output_type -> chaoslab.HttpCode
-	24, // 62: chaoslab.Target.HttpRequest:output_type -> chaoslab.HttpResp
-	26, // 63: chaoslab.Target.LogLinesSince:output_type -> chaoslab.LogLines
-	3,  // 64: chaoslab.Target.WaitForCrashLoop:output_type -> chaoslab.BoolReply
-	43, // 65: chaoslab.Target.PodMetric:output_type -> chaoslab.PodMetricReply
-	46, // 66: chaoslab.Target.ContainerUsage:output_type -> chaoslab.ContainerUsageReply
-	3,  // 67: chaoslab.Target.PodReady:output_type -> chaoslab.BoolReply
-	27, // 68: chaoslab.Target.ListPods:output_type -> chaoslab.PodList
-	2,  // 69: chaoslab.Target.HardKill:output_type -> chaoslab.Empty
-	2,  // 70: chaoslab.Target.GracefulStop:output_type -> chaoslab.Empty
-	2,  // 71: chaoslab.Target.Scale:output_type -> chaoslab.Empty
-	2,  // 72: chaoslab.Target.DeletePod:output_type -> chaoslab.Empty
-	2,  // 73: chaoslab.Target.WipePaths:output_type -> chaoslab.Empty
-	8,  // 74: chaoslab.Target.Ext:output_type -> chaoslab.ExtResp
-	48, // 75: chaoslab.Target.InjectChaosMesh:output_type -> chaoslab.ChaosMeshHandle
-	3,  // 76: chaoslab.Target.WaitChaosInjected:output_type -> chaoslab.BoolReply
-	2,  // 77: chaoslab.Target.RevertChaosMesh:output_type -> chaoslab.Empty
-	2,  // 78: chaoslab.Target.ProduceKafka:output_type -> chaoslab.Empty
-	2,  // 79: chaoslab.Target.CreateTopics:output_type -> chaoslab.Empty
-	2,  // 80: chaoslab.Target.DeleteTopics:output_type -> chaoslab.Empty
-	3,  // 81: chaoslab.Target.ConsumeKafkaSince:output_type -> chaoslab.BoolReply
-	4,  // 82: chaoslab.Target.KafkaBootstrap:output_type -> chaoslab.StringReply
-	2,  // 83: chaoslab.Target.RedisSet:output_type -> chaoslab.Empty
-	2,  // 84: chaoslab.Target.RedisSAdd:output_type -> chaoslab.Empty
-	39, // 85: chaoslab.Target.RedisScan:output_type -> chaoslab.RedisKeys
-	41, // 86: chaoslab.Target.Exec:output_type -> chaoslab.ExecReply
-	5,  // 87: chaoslab.Extension.DescribeExtension:output_type -> chaoslab.ExtensionInfo
-	8,  // 88: chaoslab.Extension.Call:output_type -> chaoslab.ExtResp
-	57, // [57:89] is the sub-list for method output_type
-	25, // [25:57] is the sub-list for method input_type
+	49, // 46: chaoslab.Target.InjectFault:input_type -> chaoslab.FaultReq
+	50, // 47: chaoslab.Target.RevertFault:input_type -> chaoslab.FaultHandle
+	33, // 48: chaoslab.Target.ProduceKafka:input_type -> chaoslab.KafkaProduceReq
+	34, // 49: chaoslab.Target.CreateTopics:input_type -> chaoslab.CreateTopicsReq
+	35, // 50: chaoslab.Target.DeleteTopics:input_type -> chaoslab.DeleteTopicsReq
+	36, // 51: chaoslab.Target.ConsumeKafkaSince:input_type -> chaoslab.KafkaConsumeReq
+	2,  // 52: chaoslab.Target.KafkaBootstrap:input_type -> chaoslab.Empty
+	37, // 53: chaoslab.Target.RedisSet:input_type -> chaoslab.RedisKV
+	37, // 54: chaoslab.Target.RedisSAdd:input_type -> chaoslab.RedisKV
+	38, // 55: chaoslab.Target.RedisScan:input_type -> chaoslab.RedisPattern
+	40, // 56: chaoslab.Target.Exec:input_type -> chaoslab.ExecReq
+	2,  // 57: chaoslab.Extension.DescribeExtension:input_type -> chaoslab.Empty
+	6,  // 58: chaoslab.Extension.Call:input_type -> chaoslab.ExtCallReq
+	12, // 59: chaoslab.Scenario.List:output_type -> chaoslab.ScenarioList
+	14, // 60: chaoslab.Scenario.Describe:output_type -> chaoslab.ScenarioInfo
+	16, // 61: chaoslab.Scenario.Run:output_type -> chaoslab.RunEvent
+	20, // 62: chaoslab.Target.Info:output_type -> chaoslab.TargetInfo
+	22, // 63: chaoslab.Target.HttpReady:output_type -> chaoslab.HttpCode
+	24, // 64: chaoslab.Target.HttpRequest:output_type -> chaoslab.HttpResp
+	26, // 65: chaoslab.Target.LogLinesSince:output_type -> chaoslab.LogLines
+	3,  // 66: chaoslab.Target.WaitForCrashLoop:output_type -> chaoslab.BoolReply
+	43, // 67: chaoslab.Target.PodMetric:output_type -> chaoslab.PodMetricReply
+	46, // 68: chaoslab.Target.ContainerUsage:output_type -> chaoslab.ContainerUsageReply
+	3,  // 69: chaoslab.Target.PodReady:output_type -> chaoslab.BoolReply
+	27, // 70: chaoslab.Target.ListPods:output_type -> chaoslab.PodList
+	2,  // 71: chaoslab.Target.HardKill:output_type -> chaoslab.Empty
+	2,  // 72: chaoslab.Target.GracefulStop:output_type -> chaoslab.Empty
+	2,  // 73: chaoslab.Target.Scale:output_type -> chaoslab.Empty
+	2,  // 74: chaoslab.Target.DeletePod:output_type -> chaoslab.Empty
+	2,  // 75: chaoslab.Target.WipePaths:output_type -> chaoslab.Empty
+	8,  // 76: chaoslab.Target.Ext:output_type -> chaoslab.ExtResp
+	48, // 77: chaoslab.Target.InjectChaosMesh:output_type -> chaoslab.ChaosMeshHandle
+	3,  // 78: chaoslab.Target.WaitChaosInjected:output_type -> chaoslab.BoolReply
+	2,  // 79: chaoslab.Target.RevertChaosMesh:output_type -> chaoslab.Empty
+	50, // 80: chaoslab.Target.InjectFault:output_type -> chaoslab.FaultHandle
+	2,  // 81: chaoslab.Target.RevertFault:output_type -> chaoslab.Empty
+	2,  // 82: chaoslab.Target.ProduceKafka:output_type -> chaoslab.Empty
+	2,  // 83: chaoslab.Target.CreateTopics:output_type -> chaoslab.Empty
+	2,  // 84: chaoslab.Target.DeleteTopics:output_type -> chaoslab.Empty
+	3,  // 85: chaoslab.Target.ConsumeKafkaSince:output_type -> chaoslab.BoolReply
+	4,  // 86: chaoslab.Target.KafkaBootstrap:output_type -> chaoslab.StringReply
+	2,  // 87: chaoslab.Target.RedisSet:output_type -> chaoslab.Empty
+	2,  // 88: chaoslab.Target.RedisSAdd:output_type -> chaoslab.Empty
+	39, // 89: chaoslab.Target.RedisScan:output_type -> chaoslab.RedisKeys
+	41, // 90: chaoslab.Target.Exec:output_type -> chaoslab.ExecReply
+	5,  // 91: chaoslab.Extension.DescribeExtension:output_type -> chaoslab.ExtensionInfo
+	8,  // 92: chaoslab.Extension.Call:output_type -> chaoslab.ExtResp
+	59, // [59:93] is the sub-list for method output_type
+	25, // [25:59] is the sub-list for method input_type
 	25, // [25:25] is the sub-list for extension type_name
 	25, // [25:25] is the sub-list for extension extendee
 	0,  // [0:25] is the sub-list for field type_name
@@ -3710,7 +3916,7 @@ func file_chaos_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_chaos_proto_rawDesc), len(file_chaos_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   62,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

@@ -44,6 +44,18 @@ field chaoslab.ExtensionInfo.1 string optional # name
 field chaoslab.ExtensionInfo.2 string repeated # ops
 field chaoslab.ExtensionInfo.3 string repeated # provides
 field chaoslab.ExtensionInfo.4 string repeated # requires
+field chaoslab.FaultHandle.1 string optional # id
+field chaoslab.FaultHandle.2 string optional # kind
+field chaoslab.FaultHandle.3 string optional # component
+field chaoslab.FaultReq.1 string optional # kind
+field chaoslab.FaultReq.2 string optional # component
+field chaoslab.FaultReq.3 string optional # target_component
+field chaoslab.FaultReq.4 string optional # direction
+field chaoslab.FaultReq.5 string optional # latency
+field chaoslab.FaultReq.6 int32 optional # workers
+field chaoslab.FaultReq.7 int32 optional # load
+field chaoslab.FaultReq.8 string optional # size
+field chaoslab.FaultReq.9 string optional # duration
 field chaoslab.HttpCode.1 int32 optional # code
 field chaoslab.HttpReq.1 string optional # method
 field chaoslab.HttpReq.2 string optional # component
@@ -149,6 +161,7 @@ rpc chaoslab.Target.HttpReady chaoslab.Component -> chaoslab.HttpCode
 rpc chaoslab.Target.HttpRequest chaoslab.HttpReq -> chaoslab.HttpResp
 rpc chaoslab.Target.Info chaoslab.Empty -> chaoslab.TargetInfo
 rpc chaoslab.Target.InjectChaosMesh chaoslab.ChaosMeshReq -> chaoslab.ChaosMeshHandle
+rpc chaoslab.Target.InjectFault chaoslab.FaultReq -> chaoslab.FaultHandle
 rpc chaoslab.Target.KafkaBootstrap chaoslab.Empty -> chaoslab.StringReply
 rpc chaoslab.Target.ListPods chaoslab.Component -> chaoslab.PodList
 rpc chaoslab.Target.LogLinesSince chaoslab.LogReq -> chaoslab.LogLines
@@ -159,6 +172,7 @@ rpc chaoslab.Target.RedisSAdd chaoslab.RedisKV -> chaoslab.Empty
 rpc chaoslab.Target.RedisScan chaoslab.RedisPattern -> chaoslab.RedisKeys
 rpc chaoslab.Target.RedisSet chaoslab.RedisKV -> chaoslab.Empty
 rpc chaoslab.Target.RevertChaosMesh chaoslab.ChaosMeshHandle -> chaoslab.Empty
+rpc chaoslab.Target.RevertFault chaoslab.FaultHandle -> chaoslab.Empty
 rpc chaoslab.Target.Scale chaoslab.ScaleReq -> chaoslab.Empty
 rpc chaoslab.Target.WaitChaosInjected chaoslab.ChaosMeshHandle -> chaoslab.BoolReply
 rpc chaoslab.Target.WaitForCrashLoop chaoslab.CrashReq -> chaoslab.BoolReply

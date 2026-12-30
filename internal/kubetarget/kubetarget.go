@@ -50,7 +50,8 @@ var BuiltinCaps = []string{
 // DetectedCaps are the capabilities New looks for in the environment: Info
 // advertises each only when it is really there. A run attached to an
 // environment nobody promised anything about waits for that answer.
-var DetectedCaps = []string{chaos.CapChaosMesh, chaos.CapContainerUsage, chaos.CapKafkaAdmin, chaos.CapRedis}
+var DetectedCaps = append([]string{chaos.CapChaosMesh, chaos.CapContainerUsage, chaos.CapKafkaAdmin, chaos.CapRedis},
+	meshFaults...)
 
 // answered are the capabilities Info offers only when this Target found what
 // they need: an environment's own claim of one is ignored.
@@ -212,8 +213,9 @@ func (t *Target) Info(context.Context, *chaos.Empty) (*chaos.TargetInfo, error) 
 			extra = append(extra, c)
 		}
 	}
-	ti := chaos.NewTargetInfo("kube", t.env.GetLabel(), nil, extra)
 	why := map[string]string{}
+	extra = t.faultCaps(extra, why)
+	ti := chaos.NewTargetInfo("kube", t.env.GetLabel(), nil, extra)
 	if t.usage == nil && t.usageWhy != "" {
 		why[chaos.CapContainerUsage] = t.usageWhy
 	}

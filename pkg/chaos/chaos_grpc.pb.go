@@ -244,6 +244,8 @@ const (
 	Target_InjectChaosMesh_FullMethodName   = "/chaoslab.Target/InjectChaosMesh"
 	Target_WaitChaosInjected_FullMethodName = "/chaoslab.Target/WaitChaosInjected"
 	Target_RevertChaosMesh_FullMethodName   = "/chaoslab.Target/RevertChaosMesh"
+	Target_InjectFault_FullMethodName       = "/chaoslab.Target/InjectFault"
+	Target_RevertFault_FullMethodName       = "/chaoslab.Target/RevertFault"
 	Target_ProduceKafka_FullMethodName      = "/chaoslab.Target/ProduceKafka"
 	Target_CreateTopics_FullMethodName      = "/chaoslab.Target/CreateTopics"
 	Target_DeleteTopics_FullMethodName      = "/chaoslab.Target/DeleteTopics"
@@ -331,6 +333,15 @@ type TargetClient interface {
 	InjectChaosMesh(ctx context.Context, in *ChaosMeshReq, opts ...grpc.CallOption) (*ChaosMeshHandle, error)
 	WaitChaosInjected(ctx context.Context, in *ChaosMeshHandle, opts ...grpc.CallOption) (*BoolReply, error)
 	RevertChaosMesh(ctx context.Context, in *ChaosMeshHandle, opts ...grpc.CallOption) (*Empty, error)
+	// generic faults, named by what they do rather than by the platform that
+	// does them, so one scenario runs on any Target that offers them. Each
+	// FaultReq.kind is a capability of the same name ("network-partition",
+	// "network-delay", "cpu-stress", "memory-stress", "pause"), advertised only
+	// where the Target can deliver it; TargetInfo.unavailable says why not.
+	// InjectFault returns once the fault is in effect, RevertFault once it is
+	// gone. A kind the Target does not offer is FailedPrecondition.
+	InjectFault(ctx context.Context, in *FaultReq, opts ...grpc.CallOption) (*FaultHandle, error)
+	RevertFault(ctx context.Context, in *FaultHandle, opts ...grpc.CallOption) (*Empty, error)
 	// messaging / state primitives (SDKs build domain helpers on these)
 	ProduceKafka(ctx context.Context, in *KafkaProduceReq, opts ...grpc.CallOption) (*Empty, error)
 	CreateTopics(ctx context.Context, in *CreateTopicsReq, opts ...grpc.CallOption) (*Empty, error)
@@ -545,6 +556,26 @@ func (c *targetClient) RevertChaosMesh(ctx context.Context, in *ChaosMeshHandle,
 	return out, nil
 }
 
+func (c *targetClient) InjectFault(ctx context.Context, in *FaultReq, opts ...grpc.CallOption) (*FaultHandle, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FaultHandle)
+	err := c.cc.Invoke(ctx, Target_InjectFault_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *targetClient) RevertFault(ctx context.Context, in *FaultHandle, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Target_RevertFault_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *targetClient) ProduceKafka(ctx context.Context, in *KafkaProduceReq, opts ...grpc.CallOption) (*Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
@@ -711,6 +742,15 @@ type TargetServer interface {
 	InjectChaosMesh(context.Context, *ChaosMeshReq) (*ChaosMeshHandle, error)
 	WaitChaosInjected(context.Context, *ChaosMeshHandle) (*BoolReply, error)
 	RevertChaosMesh(context.Context, *ChaosMeshHandle) (*Empty, error)
+	// generic faults, named by what they do rather than by the platform that
+	// does them, so one scenario runs on any Target that offers them. Each
+	// FaultReq.kind is a capability of the same name ("network-partition",
+	// "network-delay", "cpu-stress", "memory-stress", "pause"), advertised only
+	// where the Target can deliver it; TargetInfo.unavailable says why not.
+	// InjectFault returns once the fault is in effect, RevertFault once it is
+	// gone. A kind the Target does not offer is FailedPrecondition.
+	InjectFault(context.Context, *FaultReq) (*FaultHandle, error)
+	RevertFault(context.Context, *FaultHandle) (*Empty, error)
 	// messaging / state primitives (SDKs build domain helpers on these)
 	ProduceKafka(context.Context, *KafkaProduceReq) (*Empty, error)
 	CreateTopics(context.Context, *CreateTopicsReq) (*Empty, error)
@@ -798,6 +838,12 @@ func (UnimplementedTargetServer) WaitChaosInjected(context.Context, *ChaosMeshHa
 }
 func (UnimplementedTargetServer) RevertChaosMesh(context.Context, *ChaosMeshHandle) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method RevertChaosMesh not implemented")
+}
+func (UnimplementedTargetServer) InjectFault(context.Context, *FaultReq) (*FaultHandle, error) {
+	return nil, status.Error(codes.Unimplemented, "method InjectFault not implemented")
+}
+func (UnimplementedTargetServer) RevertFault(context.Context, *FaultHandle) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevertFault not implemented")
 }
 func (UnimplementedTargetServer) ProduceKafka(context.Context, *KafkaProduceReq) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ProduceKafka not implemented")
@@ -1171,6 +1217,42 @@ func _Target_RevertChaosMesh_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Target_InjectFault_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FaultReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TargetServer).InjectFault(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Target_InjectFault_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TargetServer).InjectFault(ctx, req.(*FaultReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Target_RevertFault_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FaultHandle)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TargetServer).RevertFault(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Target_RevertFault_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TargetServer).RevertFault(ctx, req.(*FaultHandle))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Target_ProduceKafka_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(KafkaProduceReq)
 	if err := dec(in); err != nil {
@@ -1411,6 +1493,14 @@ var Target_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RevertChaosMesh",
 			Handler:    _Target_RevertChaosMesh_Handler,
+		},
+		{
+			MethodName: "InjectFault",
+			Handler:    _Target_InjectFault_Handler,
+		},
+		{
+			MethodName: "RevertFault",
+			Handler:    _Target_RevertFault_Handler,
 		},
 		{
 			MethodName: "ProduceKafka",

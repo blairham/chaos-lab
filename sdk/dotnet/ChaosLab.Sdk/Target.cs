@@ -62,6 +62,36 @@ public sealed class ChaosHandle
 }
 
 /// <summary>
+/// An injected generic fault. Revert returns once it is gone, and is safe to call twice.
+/// </summary>
+public sealed class Fault
+{
+    private readonly Chaoslab.Target.TargetClient _client;
+    private readonly Chaoslab.FaultHandle _handle;
+    private bool _reverted;
+
+    internal Fault(Chaoslab.Target.TargetClient client, Chaoslab.FaultHandle handle)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>The fault's kind, which is also its capability.</summary>
+    public string Kind => _handle.Kind;
+
+    /// <summary>Removes the fault.</summary>
+    public async Task RevertAsync()
+    {
+        if (_reverted)
+        {
+            return;
+        }
+        await _client.RevertFaultAsync(_handle, cancellationToken: CancellationToken.None);
+        _reverted = true;
+    }
+}
+
+/// <summary>
 /// The environment a scenario drives. Every method forwards one generic primitive to the
 /// host's Target service; a scenario composes them into its own assertions.
 /// </summary>
@@ -538,6 +568,52 @@ public sealed class Target
         }
         return InjectChaosMeshOnAsync(component, "IOChaos", spec, duration);
     }
+
+    // ── generic faults ──
+
+    /// <summary>
+    /// Injects a generic fault as <paramref name="req"/> describes it, returning once it is in
+    /// effect. Prefer the typed helpers; a scenario declares the fault's capability
+    /// (<see cref="Capability.NetworkPartition"/> and so on).
+    /// </summary>
+    public async Task<Fault> InjectFaultAsync(Chaoslab.FaultReq req) =>
+        new Fault(_client, await _client.InjectFaultAsync(req, cancellationToken: Cancelled));
+
+    /// <summary>
+    /// Cuts <paramref name="component"/> off from <paramref name="other"/> in
+    /// <paramref name="direction"/> (to, from, both); an empty other cuts all of its traffic.
+    /// </summary>
+    public Task<Fault> PartitionAsync(string component, string other = "", string direction = "both", string duration = "") =>
+        InjectFaultAsync(new Chaoslab.FaultReq
+        {
+            Kind = Capability.NetworkPartition, Component = component, TargetComponent = other,
+            Direction = direction, Duration = duration,
+        });
+
+    /// <summary>Adds <paramref name="latency"/> ("250ms") to the component's outgoing traffic.</summary>
+    public Task<Fault> DelayAsync(string component, string latency, string duration = "") =>
+        InjectFaultAsync(new Chaoslab.FaultReq
+        {
+            Kind = Capability.NetworkDelay, Component = component, Latency = latency, Duration = duration,
+        });
+
+    /// <summary>Burns <paramref name="load"/> percent of a CPU per worker, charged to the component's containers.</summary>
+    public Task<Fault> StressCpuFaultAsync(string component, int workers = 1, int load = 100, string duration = "") =>
+        InjectFaultAsync(new Chaoslab.FaultReq
+        {
+            Kind = Capability.CpuStress, Component = component, Workers = workers, Load = load, Duration = duration,
+        });
+
+    /// <summary>Holds <paramref name="size"/> ("256MB") per worker, charged to the component's containers.</summary>
+    public Task<Fault> StressMemoryFaultAsync(string component, string size, int workers = 1, string duration = "") =>
+        InjectFaultAsync(new Chaoslab.FaultReq
+        {
+            Kind = Capability.MemoryStress, Component = component, Workers = workers, Size = size, Duration = duration,
+        });
+
+    /// <summary>Freezes the component's containers until the fault is reverted.</summary>
+    public Task<Fault> PauseAsync(string component, string duration = "") =>
+        InjectFaultAsync(new Chaoslab.FaultReq { Kind = Capability.Pause, Component = component, Duration = duration });
 
     private async Task<ChaosHandle> InjectAsync(Chaoslab.ChaosMeshReq req)
     {

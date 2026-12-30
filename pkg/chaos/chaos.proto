@@ -105,6 +105,16 @@ service Target {
   rpc WaitChaosInjected(ChaosMeshHandle) returns (BoolReply);
   rpc RevertChaosMesh(ChaosMeshHandle) returns (Empty);
 
+  // generic faults, named by what they do rather than by the platform that
+  // does them, so one scenario runs on any Target that offers them. Each
+  // FaultReq.kind is a capability of the same name ("network-partition",
+  // "network-delay", "cpu-stress", "memory-stress", "pause"), advertised only
+  // where the Target can deliver it; TargetInfo.unavailable says why not.
+  // InjectFault returns once the fault is in effect, RevertFault once it is
+  // gone. A kind the Target does not offer is FailedPrecondition.
+  rpc InjectFault(FaultReq) returns (FaultHandle);
+  rpc RevertFault(FaultHandle) returns (Empty);
+
   // messaging / state primitives (SDKs build domain helpers on these)
   rpc ProduceKafka(KafkaProduceReq) returns (Empty);
   rpc CreateTopics(CreateTopicsReq) returns (Empty);
@@ -488,6 +498,40 @@ message ChaosMeshHandle {
   string namespace = 2;
   string kind = 3;
   string rendered_yaml = 4; // populated on dry_run
+}
+
+// FaultReq is one generic fault on a component's instances. Fields that do
+// not apply to the kind are ignored.
+message FaultReq {
+  // network-partition, network-delay, cpu-stress, memory-stress or pause.
+  string kind = 1;
+  string component = 2;
+  // network-partition: the component on the other side of the cut. Empty
+  // cuts all of the component's traffic.
+  string target_component = 3;
+  // network-partition: "to" (the component's traffic to the other side),
+  // "from" (the other side's traffic to it) or "both", the default.
+  string direction = 4;
+  // network-delay: the latency added to the component's outgoing traffic, as
+  // a Go duration ("250ms").
+  string latency = 5;
+  // cpu-stress and memory-stress: stressor processes per instance (default 1).
+  int32 workers = 6;
+  // cpu-stress: the percentage of one CPU each worker burns (default 100).
+  int32 load = 7;
+  // memory-stress: the memory each worker holds, as "256MB" or "1GB".
+  string size = 8;
+  // A bound after which the Target may revert the fault on its own, as a Go
+  // duration; empty means until RevertFault.
+  string duration = 9;
+}
+
+// FaultHandle names an injected fault for RevertFault. id is the Target's
+// own; scenarios only pass it back.
+message FaultHandle {
+  string id = 1;
+  string kind = 2;
+  string component = 3;
 }
 
 // ── environments ─────────────────────────────────────────────────────────────

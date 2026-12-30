@@ -122,6 +122,24 @@ public static class Capability
     /// <summary>Read and write the environment's Redis. Kafka's primitives go by <see cref="KafkaAdmin"/>.</summary>
     public const string Redis = "redis";
 
+    /// <summary>HardKill restarts a component's containers in place rather than replacing them.</summary>
+    public const string KillInPlace = "kill-in-place";
+
+    /// <summary>The network-partition fault (<see cref="Target.PartitionAsync"/>).</summary>
+    public const string NetworkPartition = "network-partition";
+
+    /// <summary>The network-delay fault (<see cref="Target.DelayAsync"/>).</summary>
+    public const string NetworkDelay = "network-delay";
+
+    /// <summary>The cpu-stress fault (<see cref="Target.StressCpuFaultAsync"/>).</summary>
+    public const string CpuStress = "cpu-stress";
+
+    /// <summary>The memory-stress fault (<see cref="Target.StressMemoryFaultAsync"/>).</summary>
+    public const string MemoryStress = "memory-stress";
+
+    /// <summary>The pause fault (<see cref="Target.PauseAsync"/>).</summary>
+    public const string Pause = "pause";
+
     // The deprecated enum onto the canonical names: the C# twin of caps.go's capabilityNames.
     private static readonly IReadOnlyDictionary<Chaoslab.Capability, string> LegacyNames =
         new Dictionary<Chaoslab.Capability, string>

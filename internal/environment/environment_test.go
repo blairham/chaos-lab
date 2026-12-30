@@ -85,7 +85,10 @@ func TestInfoPromisesTheAddonsCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{chaos.CapChaosMesh, chaos.CapContainerUsage}
+	want := append(append([]string(nil), AddonCapabilities["chaosmesh"]...), chaos.CapContainerUsage)
+	if !slices.Contains(want, chaos.CapNetworkPartition) {
+		t.Fatalf("the chaosmesh add-on does not promise the faults the kube Target gives through it: %v", want)
+	}
 	if info.Name != "kind" || !reflect.DeepEqual(info.Capabilities, want) || !info.CanProvision || info.CanAttach {
 		t.Fatalf("info = %+v, want kind provisioning with %v", info, want)
 	}

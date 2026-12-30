@@ -29,20 +29,22 @@ import (
 
 // The Chaos Mesh kinds chaos-lab treats specially.
 const (
-	kindPodChaos = "PodChaos"
-	kindIOChaos  = "IOChaos"
+	kindPodChaos     = "PodChaos"
+	kindIOChaos      = "IOChaos"
+	kindNetworkChaos = "NetworkChaos"
+	kindStressChaos  = "StressChaos"
 )
 
 // chaosKinds are the Chaos Mesh experiments InjectChaosMesh applies, by kind,
 // with their resource names.
 var chaosKinds = map[string]string{
-	kindPodChaos:   "podchaos",
-	"NetworkChaos": "networkchaos",
-	"StressChaos":  "stresschaos",
-	kindIOChaos:    "iochaos",
-	"DNSChaos":     "dnschaos",
-	"HTTPChaos":    "httpchaos",
-	"TimeChaos":    "timechaos",
+	kindPodChaos:     "podchaos",
+	kindNetworkChaos: "networkchaos",
+	kindStressChaos:  "stresschaos",
+	kindIOChaos:      "iochaos",
+	"DNSChaos":       "dnschaos",
+	"HTTPChaos":      "httpchaos",
+	"TimeChaos":      "timechaos",
 }
 
 const (

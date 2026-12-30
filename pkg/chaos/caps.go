@@ -35,7 +35,23 @@ const (
 	// (RedisSet, RedisSAdd, RedisScan). String-only, like CapExec. Kafka's
 	// primitives go by CapKafkaAdmin.
 	CapRedis = "redis"
+
+	// CapKillInPlace is "HardKill restarts a component's containers in
+	// place": the same instance (same UID), its restart count up. Without it,
+	// HardKill replaces the instance or refuses. String-only, like CapExec.
+	CapKillInPlace = "kill-in-place"
+
+	// The generic faults (InjectFault). Each is a FaultReq.kind and the
+	// capability of the same name. String-only, like CapExec.
+	CapNetworkPartition = "network-partition"
+	CapNetworkDelay     = "network-delay"
+	CapCPUStress        = "cpu-stress"
+	CapMemoryStress     = "memory-stress"
+	CapPause            = "pause"
 )
+
+// FaultKinds are the generic fault kinds, in a fixed order.
+var FaultKinds = []string{CapNetworkPartition, CapNetworkDelay, CapCPUStress, CapMemoryStress, CapPause}
 
 // EndpointPrometheus is the EnvironmentDescriptor.endpoints key of the
 // Prometheus ContainerUsage reads.

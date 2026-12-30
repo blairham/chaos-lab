@@ -166,6 +166,32 @@ public class TargetTests
     }
 
     [Fact]
+    public async Task FaultHelpersSendTheirKindAndRevertOnce()
+    {
+        var (t, inv) = NewTarget();
+        inv.Responses["InjectFault"] = new Chaoslab.FaultHandle { Id = "h1", Kind = Capability.Pause };
+        await t.PartitionAsync("api", "redis", "to", "1m");
+        await t.DelayAsync("api", "250ms");
+        await t.StressCpuFaultAsync("api", 2, 80);
+        await t.StressMemoryFaultAsync("api", "64MB");
+        var pause = await t.PauseAsync("api");
+        var sent = inv.Calls.Select(c => (Chaoslab.FaultReq)c.Request).ToList();
+        Assert.Equal(
+            new[] { Capability.NetworkPartition, Capability.NetworkDelay, Capability.CpuStress, Capability.MemoryStress, Capability.Pause },
+            sent.Select(r => r.Kind));
+        Assert.All(sent, r => Assert.Equal("api", r.Component));
+        Assert.Equal(("redis", "to", "1m"), (sent[0].TargetComponent, sent[0].Direction, sent[0].Duration));
+        Assert.Equal("250ms", sent[1].Latency);
+        Assert.Equal((2, 80), (sent[2].Workers, sent[2].Load));
+        Assert.Equal("64MB", sent[3].Size);
+        await pause.RevertAsync();
+        await pause.RevertAsync();
+        var reverts = inv.Calls.Where(c => c.Method == "RevertFault").ToList();
+        Assert.Single(reverts);
+        Assert.Equal("h1", ((Chaoslab.FaultHandle)reverts[0].Request).Id);
+    }
+
+    [Fact]
     public async Task PodStatusesNeedsATargetThatSendsThem()
     {
         var (t, inv) = NewTarget();
