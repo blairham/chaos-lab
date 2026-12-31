@@ -118,12 +118,10 @@ var DefaultPlugins = map[string]string{
 	addonType + "chaosmesh":    zeroDotOne, // placement
 	addonType + "prometheus":   zeroDotOne, // relay
 	engineType + DefaultEngine: zeroDotOne,
-	// The engine a docker backend deploys with (the docker Target's).
-	engineType + "docker-compose": zeroDotTwo,
+	// The engine a docker backend deploys with (the docker Target's). The
+	// plugin is versioned apart from its module: plugins/docker-compose/v0.1.x.
+	engineType + "docker-compose": zeroDotOne,
 }
-
-// zeroDotTwo is any 0.2.x release.
-const zeroDotTwo = ">= 0.2.0, < 0.3.0"
 
 // zeroDotOne is any 0.1.x release.
 const zeroDotOne = ">= 0.1.0, < 0.2.0"
