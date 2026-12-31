@@ -78,6 +78,8 @@ gives.
 
 **Chaos Mesh experiments** (PodChaos, NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos,
 TimeChaos) scoped by `component` get their selectors from the descriptor, pinned to the environment's
+namespaces. A selector written by hand that names no namespaces is pinned to the namespace of the
+component its labels match, and pods named without a namespace are found in the environment's
 namespaces. IOChaos is refused on arm64 nodes: Chaos Mesh's arm64 chaos-daemon images, through 2.8.9,
 ship an x86-64 `toda`, so the experiment would never inject.
 
