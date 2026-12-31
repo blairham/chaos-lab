@@ -40,9 +40,13 @@ type Provider struct {
 	runs      map[string]*run
 	block     Block
 	attachRef engine.Ref
-	label     string
-	sinkMu    sync.Mutex
-	mu        sync.Mutex
+	// attachDir and attachFiles are the stack files an attach reads its
+	// components from (HTTP port, ready path), absolute.
+	attachDir   string
+	attachFiles []string
+	label       string
+	sinkMu      sync.Mutex
+	mu          sync.Mutex
 }
 
 // run is what Provision made for one run id, for Teardown.
@@ -87,6 +91,14 @@ func dockerDaemonName(res *backends.Resolved) string {
 // it was brought up under (kind-compose's project, k8s-rigging's ref).
 func (p *Provider) WithAttach(ref engine.Ref) *Provider {
 	p.attachRef = ref
+	return p
+}
+
+// WithAttachStack gives Attach the stack files the environment was brought
+// up from (absolute, under workDir), for what the engine cannot report: each
+// service's HTTP port and ready path. Nothing is deployed from them.
+func (p *Provider) WithAttachStack(workDir string, files []string) *Provider {
+	p.attachDir, p.attachFiles = workDir, files
 	return p
 }
 
@@ -214,6 +226,14 @@ func (p *Provider) Attach(ctx context.Context) (*chaos.EnvironmentDescriptor, er
 	if p.attachRef.Name == "" {
 		return nil, errors.New("attach to a backend needs the environment's name (-attach-name)")
 	}
+	var components map[string]stackrender.Component
+	if len(p.attachFiles) > 0 {
+		st, lerr := loadFiles(ctx, p.attachDir, p.attachFiles)
+		if lerr != nil {
+			return nil, lerr
+		}
+		components = fileComponents(st)
+	}
 	eng, err := p.engine(ctx)
 	if err != nil {
 		return nil, err
@@ -231,7 +251,8 @@ func (p *Provider) Attach(ctx context.Context) (*chaos.EnvironmentDescriptor, er
 	p.runs[""] = r
 	p.mu.Unlock()
 	return p.describe(ctx, r, describeInput{
-		env: env, eng: eng, ref: p.attachRef, dir: dir, label: p.label, prometheus: p.block.Prometheus,
+		env: env, eng: eng, ref: p.attachRef, dir: dir, label: p.label, components: components,
+		prometheus: p.block.Prometheus,
 	})
 }
 

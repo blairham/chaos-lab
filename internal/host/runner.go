@@ -251,7 +251,8 @@ func environment(
 		return nil, teardown, err
 	}
 	if opts.Keep {
-		note(sink, fmt.Sprintf("--keep: environment %s will be left standing", runID))
+		note(sink, fmt.Sprintf("--keep: environment %s will be left standing; attach to it with "+
+			"-attach -attach-name %s -attach-owner chaos-lab", runID, runID))
 	} else {
 		teardown = deferTeardown(ctx, opts.Provider, runID, sink)
 	}

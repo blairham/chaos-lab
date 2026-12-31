@@ -112,6 +112,24 @@ func TestDockerBackendPromisesTheDockerTargetsCapabilities(t *testing.T) {
 
 // A docker component's selector is the engine's labels for the
 // environment, its owner when it has one, and the service.
+// An attach by name reads the stack files it is given, for the HTTP port
+// and ready path the engine cannot report, before it opens anything.
+func TestAttachReadsItsStackFiles(t *testing.T) {
+	res := &backends.Resolved{
+		Provider: backends.Value[string]{Value: "docker"},
+		Session:  backends.Value[backends.SessionKind]{Value: backends.SessionDocker},
+	}
+	p, err := NewProvider(nil, res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	p.WithAttach(engine.Ref{Name: "shop"}).WithAttachStack(dir, []string{filepath.Join(dir, "missing.yaml")})
+	if _, err := p.Attach(t.Context()); err == nil || !strings.Contains(err.Error(), "missing.yaml") {
+		t.Fatalf("attach with a stack file that is not there: %v, want an error naming it", err)
+	}
+}
+
 func TestDockerSelector(t *testing.T) {
 	got := dockerSelector(engine.Ref{Name: "run-1", Owner: Owner}, "web")
 	want := map[string]string{composeLabelEnv: "run-1", composeLabelOwner: Owner, composeLabelSvc: "web"}

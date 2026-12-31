@@ -11,9 +11,13 @@ name: E2E
 #   it is never deleted, an add-on the run installed is uninstalled, and one
 #   that was there before the run is left alone.
 # - Attach: a run against a Deployment made by hand changes nothing.
+# - Docker (E2E (docker)): the same runs on the runner's docker daemon with
+#   the docker-compose engine, an attach to a kept environment, and the
+#   privileged helpers turned off.
 #
-# Every step ends by checking nothing is left behind, and the job checks that
-# a sentinel ~/.kube/config is byte-for-byte unchanged. A required check.
+# Every step ends by checking nothing is left behind, and each job checks that
+# a sentinel ~/.kube/config (kubernetes) or ~/.docker/config.json (docker) is
+# byte-for-byte unchanged. Both are required checks.
 on:
   pull_request:
   push:
@@ -194,3 +198,144 @@ jobs:
         run: |
           kind delete cluster --name "$KEPT_CLUSTER" --kubeconfig "$RUNNER_TEMP/kept.kubeconfig" || true
           kind delete cluster --name "$RUN_CLUSTER" || true
+
+  # The docker backend: the runner's own daemon, with the stack run by the
+  # published docker-compose engine. Every run's containers, helpers and
+  # network are gone after it; a kept environment is attached to by name and
+  # left as it was; with the privileged helpers off, HardKill replaces the
+  # container and a partition is refused before anything is stood up; and a
+  # sentinel ~/.docker/config.json is byte-for-byte unchanged.
+  e2e-docker:
+    name: E2E (docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      STACK_LABEL: io.github.blairham.compose-rigging.owner=chaos-lab
+      HELPER_LABEL: io.github.blairham.chaos-lab.helper
+    steps:
+      - name: Keep chaos-lab's config, plugins, history and caches in scratch directories
+        run: |
+          {
+            echo "XDG_CONFIG_HOME=$RUNNER_TEMP/config"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/cache"
+            echo "XDG_STATE_HOME=$RUNNER_TEMP/state"
+          } >> "$GITHUB_ENV"
+      - name: Write a sentinel ~/.docker/config.json and record its hash
+        run: |
+          set -eux
+          mkdir -p ~/.docker
+          printf '{"auths": {}, "psFormat": "sentinel"}\n' > ~/.docker/config.json
+          sha256sum ~/.docker/config.json | tee "$RUNNER_TEMP/dockerconfig.before"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+      - name: Build chaos-lab and the example scenarios
+        run: |
+          make build examples
+          echo "$GITHUB_WORKSPACE/build" >> "$GITHUB_PATH"
+      - name: Write the project
+        run: |
+          set -eux
+          mkdir "$RUNNER_TEMP/e2e"
+          cd "$RUNNER_TEMP/e2e"
+          cat > backends.yaml <<'EOF2'
+          default: docker
+          backends:
+            docker:
+              cluster: {provider: docker}
+              engine: docker-compose
+          EOF2
+          # web answers / through api, so cutting web off from api shows.
+          cat > stack.yaml <<'EOF2'
+          name: e2e
+          services:
+            api:
+              image: nginx:1.27-alpine
+              ports: [{name: http, container: 80}]
+              readiness: {http: {port: http, path: /}, interval: 2s, retries: 30}
+            web:
+              image: nginx:1.27-alpine
+              command: [sh, -c, "printf 'server { listen 80; location / { proxy_pass http://api; proxy_connect_timeout 2s; proxy_read_timeout 2s; } }' > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+              ports: [{name: http, container: 80}]
+              readiness: {http: {port: http, path: /}, interval: 2s, retries: 30}
+          EOF2
+      - name: init pins the engine from ghcr, with its verified signer
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          env -u CI chaos-lab init
+          grep -A8 "ghcr.io/blairham/stack/engine/docker-compose:" chaos-lab.lock \
+            | grep -E 'identity: https://github.com/blairham/compose-rigging/.github/workflows/publish-plugin.yml@refs/tags/plugins/'
+      - name: Provision on the daemon, run, and leave nothing behind
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          cl() { chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -stack stack.yaml -fail-on-skip "$@"; }
+          left() { test -z "$(docker ps -aq --filter "label=$STACK_LABEL")$(docker ps -aq --filter "label=$HELPER_LABEL")"; }
+          left
+          cl -s HardKillRecovery --set component=web | tee hardkill.txt
+          grep -E '^PASS +HardKillRecovery' hardkill.txt
+          grep -E 'kill evidence: [1-9][0-9]* restarted in place, 0 replaced' hardkill.txt
+          left
+          cl -s NetworkPartitionRecovery --set component=web --set dependency=api | tee partition.txt
+          grep -E '^PASS +NetworkPartitionRecovery' partition.txt
+          left
+          cl -s CPUStressStaysReady --set component=web | tee cpu.txt
+          grep -E '^PASS +CPUStressStaysReady' cpu.txt
+          left
+          test -z "$(docker network ls -q --filter name=chaos-)"
+      - name: Keep an environment, attach to it by name, and change nothing
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          cl() { chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -stack stack.yaml -fail-on-skip "$@"; }
+          cl -s HardKillRecovery --set component=web -keep | tee keep.txt
+          grep -E '^PASS +HardKillRecovery' keep.txt
+          name="$(grep -oE 'environment chaos-[0-9a-f]+ will be left standing' keep.txt | cut -d' ' -f2)"
+          test -n "$name"
+          ids() { docker ps -a --filter "label=io.github.blairham.compose-rigging.env=$name" --format '{{.ID}} {{.Names}}' | sort; }
+          before="$(ids)"
+          test -n "$before"
+          cl -s NetworkPartitionRecovery --set component=web --set dependency=api \
+            -attach -attach-name "$name" -attach-owner chaos-lab | tee attach.txt
+          grep -E '^PASS +NetworkPartitionRecovery' attach.txt
+          test "$before" = "$(ids)"
+          test -z "$(docker ps -aq --filter "label=$HELPER_LABEL")"
+          docker ps -aq --filter "label=io.github.blairham.compose-rigging.env=$name" | xargs docker rm -f
+          docker network rm "${name}_default"
+      - name: With the privileged helpers off, replace on HardKill and refuse a partition
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP/e2e"
+          cl() { chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -stack stack.yaml \
+            -backend-set blocks.chaos-lab.docker.privilegedHelpers=false "$@"; }
+          cl -fail-on-skip -s HardKillRecovery --set component=web | tee off-kill.txt
+          grep -E '^PASS +HardKillRecovery' off-kill.txt
+          grep -E 'kill evidence: 0 restarted in place, [1-9][0-9]* replaced' off-kill.txt
+          cl -s NetworkPartitionRecovery --set component=web --set dependency=api | tee off-partition.txt
+          grep -E '^SKIP +NetworkPartitionRecovery .*network-partition' off-partition.txt
+          test -z "$(docker ps -aq --filter "label=$STACK_LABEL")$(docker ps -aq --filter "label=$HELPER_LABEL")"
+      - name: The history has every run, on its backend
+        run: |
+          set -eux
+          chaos-lab history | tee history.txt
+          test "$(grep -c 'PASS' history.txt)" -ge 6
+      - name: Nothing chaos-lab started is left, and ~/.docker/config.json is unchanged
+        if: always()
+        run: |
+          set -eux
+          # A `!` command never trips set -e, so this is an if.
+          if pgrep -fl -- "$GITHUB_WORKSPACE/build/chaos-lab|$GITHUB_WORKSPACE/bin/plugins/|$XDG_DATA_HOME/plugin-registry/"; then
+            exit 1
+          fi
+          test -z "$(docker ps -aq --filter "label=$STACK_LABEL")$(docker ps -aq --filter "label=$HELPER_LABEL")"
+          sha256sum -c "$RUNNER_TEMP/dockerconfig.before"
+      - name: Show what is left
+        if: failure()
+        run: docker ps -a

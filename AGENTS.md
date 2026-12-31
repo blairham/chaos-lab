@@ -120,10 +120,16 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   Fuzz); its checks report as `CI / <job>`. `dotnet.yml` builds and tests the .NET SDK and examples,
   and runs `internal/hostdeath` with its .NET plugins, when they, the bridge, `sdk/go/hostwatch`,
   `chaos.proto` or `caps.go` change; it is not a required check. `integration.yml` runs `make integration` on every pull
-  request, push to `main` and weekly, with a `Target conformance (docker)` job that runs the docker
-  Target's conformance suite on the runner's daemon and checks no container or helper is left; it is
-  not a required check. **`e2e.yml` is a required check**
-  (`E2E (kubernetes)`): with the published plugins pinned by `init`, it provisions a kind cluster and
+  request, push to `main` and weekly; it is not a required check, except its **`Target conformance
+  (docker)`** job, which is: the docker Target's conformance suite on the runner's daemon, with and
+  without the privileged helpers, then a check that no container or helper is left. **`e2e.yml` is a
+  required check**, both jobs. `E2E (docker)`: on the runner's daemon with the published docker-compose
+  engine, it runs HardKillRecovery (killed in place), NetworkPartitionRecovery and CPUStressStaysReady
+  and checks no container, helper or network is left; keeps an environment and attaches to it by name
+  (`-attach-owner chaos-lab`, `-stack` for its HTTP ports) and checks its containers are unchanged;
+  with the helpers off, checks HardKill replaces and a partition is skipped; and checks a sentinel
+  `~/.docker/config.json` is unchanged.
+  `E2E (kubernetes)`: with the published plugins pinned by `init`, it provisions a kind cluster and
   runs HardKillRecovery and NetworkPartitionRecovery with the chaosmesh and prometheus add-ons, then
   checks the cluster is gone; on a cluster made outside chaos-lab it checks the cluster is kept, an
   add-on the run installed is uninstalled and one already there is left; it attaches to a Deployment
@@ -211,7 +217,10 @@ cluster-providers and stack-spec. **The host never sees a backend**: it gets a `
   add-on endpoint.
 - **Attach.** `-attach` with flags or `-environment` is `host.StaticProvider`. `-attach -attach-name
   <n>` uses `runtime.Attach`, which looks the backend's cluster up (never Ensure, no add-ons) and
-  describes the stack the engine deployed as `<n>`.
+  describes the stack the engine deployed as `<n>` (owned by `-attach-owner`, which an engine that
+  records owners requires: a `-keep` run's environment is chaos-lab's). The engine cannot say a
+  service's HTTP port or ready path, so `-stack` files given to an attach are read for them
+  (`WithAttachStack`) and nothing is deployed from them.
 - **Teardown removes only what this run created** (`downFor`): the engine's `Down` of the stack; the
   cluster and the vcluster's host only when this run's Up created them (`Info.Created`,
   `HostInfo.Created`); and on a cluster that is kept, `Down.UninstallInstalled`, which uninstalls,

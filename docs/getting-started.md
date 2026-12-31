@@ -2,9 +2,11 @@
 
 This runs a scenario twice. First, on a [kind](https://kind.sigs.k8s.io) cluster that chaos-lab
 creates, deploys a stack to, and deletes. Then, attached to a Deployment you make by hand, which
-chaos-lab leaves as it found it. Along the way it shows a SKIP and reads the history.
+chaos-lab leaves as it found it. Along the way it shows a SKIP and reads the history. Then it runs the
+same scenario on a docker daemon, with no cluster at all.
 
-You need Go, docker, [kind](https://kind.sigs.k8s.io) and `kubectl`.
+You need Go, docker, [kind](https://kind.sigs.k8s.io) and `kubectl`. The docker part needs only Go
+and a docker daemon.
 
 ## 1. Build chaos-lab and the example scenarios
 
@@ -189,6 +191,86 @@ kind delete cluster --name chaos-lab-gs
 
 chaos-lab left nothing behind: the provisioned run deleted the cluster it made, the attached run
 created nothing, and the pod it killed was replaced by the Deployment.
+
+## 9. The same run on a docker daemon
+
+A backend can be a docker daemon instead of a cluster: the `docker` provider uses the daemon
+`DOCKER_HOST` names, else the docker context's, and the `docker-compose` engine runs the stack as a
+compose project. Add the backend to a `backends.yaml` beside `stack.yaml`:
+
+```yaml
+default: docker
+backends:
+  docker:
+    cluster: {provider: docker}
+    engine: docker-compose
+```
+
+and pin the engine and run the same scenario on the same stack:
+
+```sh
+./build/chaos-lab init
+./build/chaos-lab run -s HardKillRecovery -stack stack.yaml --set component=web
+```
+
+```text
+  > bringing up backend docker (the provider's docker daemon)
+  > deploying 1 services with docker-compose
+  > checking the stack
+  > services.web.readiness.http: compose has no HTTP probe: the healthcheck runs inside the container through /bin/sh with the first of wget, curl, nc and bash the image has, and fails naming them when it has none
+  > starting compose project "chaos-d504acfa01"
+  ...
+  > web: web is ready
+  > environment "chaos-d504acfa01" is up
+  > hard-killing 2 pod(s) of web: [chaos-d504acfa01-web-1 chaos-d504acfa01-web-2]
+  > after recovery: 2 pod(s) [chaos-d504acfa01-web-1 chaos-d504acfa01-web-2]
+  > pod chaos-d504acfa01-web-1: same uid, restarts 0 -> 1
+  > pod chaos-d504acfa01-web-2: same uid, restarts 0 -> 1
+  > kill evidence: 2 restarted in place, 0 replaced
+  > tearing down environment chaos-d504acfa01
+  > removing compose project "chaos-d504acfa01"
+  ...
+  > environment "chaos-d504acfa01" is down
+PASS  HardKillRecovery  web recovered from a hard kill within 1m0s
+```
+
+The containers were killed in place and restarted by their restart policy, where kind replaced the
+pods. The kill comes from a short-lived **privileged helper** container in the host's pid
+namespace, because `docker kill` counts as a manual stop and no restart policy would fire. Helpers
+also deliver the network partition, network delay and CPU and memory stress; see
+[Docker backends](reference/backends.md#docker-backends) for what they can see on the daemon's host
+and how to turn them off. With them off, a scenario that needs one is skipped before anything is
+stood up:
+
+```sh
+./build/chaos-lab run -s NetworkDelayIsVisible -stack stack.yaml --set component=web \
+  -backend-set blocks.chaos-lab.docker.privilegedHelpers=false
+```
+
+```text
+SKIP  NetworkDelayIsVisible  backend "docker" cannot offer required capabilities: [network-delay]
+```
+
+`-keep` leaves the environment standing and says how to attach to it. An attached run creates and
+removes nothing; it reads the HTTP port and ready path from the same `-stack` file:
+
+```sh
+./build/chaos-lab run -s HardKillRecovery -stack stack.yaml --set component=web -keep
+```
+
+```text
+  > --keep: environment chaos-36c0de92c6 will be left standing; attach to it with -attach -attach-name chaos-36c0de92c6 -attach-owner chaos-lab
+PASS  HardKillRecovery  web recovered from a hard kill within 1m0s
+```
+
+```sh
+./build/chaos-lab run -s HardKillRecovery -stack stack.yaml --set component=web \
+  -attach -attach-name chaos-36c0de92c6 -attach-owner chaos-lab
+docker compose -p chaos-36c0de92c6 down
+```
+
+The attached run passes and leaves both containers running; `docker compose down` removes the kept
+environment when you are done with it.
 
 ## Next
 

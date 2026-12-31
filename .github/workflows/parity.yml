@@ -1,8 +1,9 @@
 name: Parity
 
 # A scenario's result must not depend on the backend. This runs the same
-# scenarios on three backends of test/parity/backends.yaml (container: k3s;
-# local: a vcluster on kind; remote: a vcluster on an existing cluster) with
+# scenarios on four backends of test/parity/backends.yaml (container: k3s;
+# local: a vcluster on kind; remote: a vcluster on an existing cluster;
+# docker: the runner's docker daemon, with the docker-compose engine) with
 # one build of chaos-lab and its
 # scenarios, one stack file and the add-ons and engine from the plugin
 # registry, and fails unless every scenario passes on every backend. The
@@ -59,6 +60,7 @@ jobs:
           - {mode: container, tools: ''}
           - {mode: local, tools: ''}
           - {mode: remote, tools: kind}
+          - {mode: docker, tools: ''}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

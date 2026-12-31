@@ -155,6 +155,14 @@ func TestAttachNameNeedsAttach(t *testing.T) {
 	}
 }
 
+func TestAttachOwnerNeedsAttachName(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	code, _, stderr := runCLI(t, "run", "-s", "S", "-attach", "-attach-owner", "chaos-lab")
+	if code != 1 || !strings.Contains(stderr, "-attach-owner needs -attach-name") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+}
+
 // The lookup order is the flag, $CHAOS_LAB_CONFIG, ./chaos-lab.yaml, then
 // $XDG_CONFIG_HOME/chaos-lab/config.yaml; each one shadows those after it.
 func TestConfigLookupOrder(t *testing.T) {
