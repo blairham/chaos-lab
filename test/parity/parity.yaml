@@ -6,7 +6,7 @@
 # stand-in add-on is published (https://github.com/blairham/chaos-lab/issues/119):
 # without one they SKIP on every backend, and a scenario that passes nowhere
 # compares nothing. They come back here, and in run.sh, with the add-on.
-modes: [container, local, remote]
+modes: [container, local, remote, docker]
 scenarios:
   - HardKillRecovery
   - CPUStressStaysReady

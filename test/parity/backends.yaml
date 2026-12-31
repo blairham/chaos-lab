@@ -1,5 +1,5 @@
 # The parity check's backends: the same stack (stack.yaml) and the same
-# add-ons on three kinds of cluster. run.sh runs chaos-lab with -work-dir
+# add-ons on three kinds of cluster, and a docker daemon. run.sh runs chaos-lab with -work-dir
 # test/parity, so this file is the project's backends.yaml.
 defaults:
   addons:
@@ -39,3 +39,13 @@ backends:
       - name: prometheus
         options: {relay: true}
     blocks: {chaos-lab: {cluster: parity-remote, host: kind-parity-remote}}
+  # The runner's own docker daemon, with the stack run by the docker-compose
+  # engine. Nothing is made or deleted but the stack. chaosmesh and prometheus
+  # need kubernetes sessions, so they are off: the docker Target's privileged
+  # helpers deliver the faults, and the daemon's stats are container-usage.
+  docker:
+    cluster: {provider: docker}
+    engine: docker-compose
+    addons:
+      - {name: chaosmesh, enabled: false}
+      - {name: prometheus, enabled: false}
