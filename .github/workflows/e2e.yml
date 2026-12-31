@@ -155,7 +155,7 @@ jobs:
           k get crd podchaos.chaos-mesh.org
           cl -s HardKillRecovery --set component=web | tee kept3.txt
           grep -E '^PASS +HardKillRecovery' kept3.txt
-          if grep uninstalling kept3.txt; then
+          if grep -E '^PASS' kept3.txt; then
             echo "the run uninstalled an add-on that was there before it"; exit 1
           fi
           k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .
