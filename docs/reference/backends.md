@@ -187,3 +187,16 @@ engine.
 ```sh
 chaos-lab run -s HardKillRecovery -backend local -attach -attach-name shop --set component=web
 ```
+
+The engine cannot report a service's HTTP port or ready path, so pass the stack file the environment
+was brought up from with `-stack`: an attached run reads them from its readiness probes and deploys
+nothing from it. An engine that records an owner (docker-compose does) finds the environment only
+under it: a `-keep` run's environment is chaos-lab's, and the run prints the command to attach to it.
+
+```sh
+chaos-lab run -s HardKillRecovery -stack stack.yaml --set component=web -keep
+# --keep: environment chaos-1f2e3d4c5b will be left standing; attach to it with
+#   -attach -attach-name chaos-1f2e3d4c5b -attach-owner chaos-lab
+chaos-lab run -s NetworkPartitionRecovery -stack stack.yaml --set component=web --set dependency=api \
+  -attach -attach-name chaos-1f2e3d4c5b -attach-owner chaos-lab
+```

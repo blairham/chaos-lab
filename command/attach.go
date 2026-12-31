@@ -30,6 +30,7 @@ type AttachOptions struct {
 	Workloads   []string `long:"workload"`
 	Caps        []string `long:"capability"`
 	AttachName  string   `long:"attach-name"`
+	AttachOwner string   `long:"attach-owner"`
 	Attach      bool     `long:"attach"`
 	Kubelet     bool     `long:"kubelet-usage"`
 }
@@ -48,6 +49,10 @@ const attachOptionsUsage = `
   -attach-name=<name>
     The name the environment was brought up under on the backend's cluster
     (the stack's project name). With -attach.
+
+  -attach-owner=<owner>
+    The owner the environment was brought up for, when the engine records
+    one: an environment a -keep run left is chaos-lab's. With -attach-name.
 
   -environment=<path>
     An EnvironmentDescriptor as YAML or JSON (the proto's JSON field names):

@@ -269,6 +269,9 @@ func absWorkDir(dir string) (string, error) {
 // environment picks the run's environment: the attach options' own
 // descriptor, or a backend through the cluster-providers runtime.
 func (c *RunCommand) environment(opts RunOptions, workDir string) (*runEnvironment, error) {
+	if opts.AttachOwner != "" && opts.AttachName == "" {
+		return nil, errors.New("-attach-owner needs -attach-name")
+	}
 	if opts.Attach && opts.described() {
 		env, err := opts.descriptor()
 		if err != nil {
@@ -321,7 +324,17 @@ func (c *RunCommand) environment(opts RunOptions, workDir string) (*runEnvironme
 		return nil, errors.Join(err, rt.Close())
 	}
 	if opts.AttachName != "" {
-		p.WithAttach(engine.Ref{Name: opts.AttachName})
+		p.WithAttach(engine.Ref{Name: opts.AttachName, Owner: opts.AttachOwner})
+		if len(opts.Stack) > 0 {
+			files := make([]string, len(opts.Stack))
+			for i, f := range opts.Stack {
+				if !filepath.IsAbs(f) {
+					f = filepath.Join(workDir, f)
+				}
+				files[i] = f
+			}
+			p.WithAttachStack(workDir, files)
+		}
 	}
 	return &runEnvironment{
 		provider: p,
