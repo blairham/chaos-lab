@@ -64,7 +64,8 @@ make build examples                # the binaries, and the Go examples into bin/
 
 With no `backends.yaml`, the backend is a kind cluster. Write one to name others (`-backend
 <name>`); [examples/backends.yaml](examples/backends.yaml) has kind, k3s, and an existing cluster with
-a vcluster per run. To run against a Deployment you already have, without creating or removing
+a vcluster per run, and a backend can be a docker daemon, with the stack run as a compose project
+(`cluster: {provider: docker}`, `engine: docker-compose`). To run against a Deployment you already have, without creating or removing
 anything:
 
 ```sh
@@ -107,7 +108,7 @@ processes behind. The design is in [Architecture](docs/architecture/overview.md)
 
 | | |
 |---|---|
-| [Getting started](docs/getting-started.md) | scenarios built, a run on a kind cluster chaos-lab makes, a run attached to one you made, a SKIP, and the history |
+| [Getting started](docs/getting-started.md) | scenarios built, a run on a kind cluster chaos-lab makes, a run attached to one you made, a SKIP, the history, and the same run on a docker daemon |
 | [Backends](docs/reference/backends.md) | `backends.yaml`, providers, add-ons and the engine, overrides, what a run makes and removes |
 | [Environments](docs/reference/environment.md) | the descriptor, the `-attach` flags and `-environment` file, endpoints, Kafka and Redis settings, remote clusters |
 | [Configuration](docs/reference/config.md) | `chaos-lab.yaml`, plugins and the lock, history, coverage and parity |
@@ -122,7 +123,9 @@ processes behind. The design is in [Architecture](docs/architecture/overview.md)
 - Soak runs ([#9](https://github.com/blairham/chaos-lab/issues/9)).
 - Scenario SDKs exist for Go and .NET only; Node and Python scenarios run through the bridge but have
   no SDK yet ([#8](https://github.com/blairham/chaos-lab/issues/8)).
-- Docker-only backends wait for a docker Target ([#112](https://github.com/blairham/chaos-lab/issues/112)).
+- On a docker backend, `metrics-scrape` ([#127](https://github.com/blairham/chaos-lab/issues/127)) and
+  the Kafka and Redis primitives ([#128](https://github.com/blairham/chaos-lab/issues/128)) are not
+  offered yet.
 - No add-on provides Redis and Kafka stand-ins yet ([#119](https://github.com/blairham/chaos-lab/issues/119)).
 - Remote clusters are tested on kind with only the [remote role](docs/remote-rbac.yaml); chaos-lab has
   not yet been run on EKS itself.

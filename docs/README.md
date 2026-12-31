@@ -4,7 +4,7 @@
 
 | Doc | What it covers |
 |---|---|
-| [getting-started.md](getting-started.md) | **Start here.** Scenarios built, a run on a kind cluster chaos-lab makes and deletes, a run attached to one you made, a SKIP, and the history |
+| [getting-started.md](getting-started.md) | **Start here.** Scenarios built, a run on a kind cluster chaos-lab makes and deletes, a run attached to one you made, a SKIP, the history, and the same run on a docker daemon |
 | [migrating-from-providers.md](migrating-from-providers.md) | From `-mode`, `-provider` and the provider plugins (before v0.14.0) to backends |
 
 ## Reference
