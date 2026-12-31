@@ -237,11 +237,12 @@ func TestStress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := f.specs("while :")
-	if len(s) != 1 || !strings.Contains(strings.Join(s[0].Cmd, " "), "/proc/201/cgroup") ||
+	s := f.specs("kill -0 $I")
+	if len(s) != 1 || !strings.Contains(strings.Join(s[0].Cmd, " "), "T=201;") ||
 		!strings.Contains(strings.Join(s[0].Cmd, " "), "seq 2") || s[0].CgroupNS != "host" {
 		t.Fatalf("stress helper %+v", s)
 	}
+	stressorDiesWithItsHelper(t, strings.Join(s[0].Cmd, " "))
 	if _, err := tg.RevertFault(context.Background(), h); err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +259,7 @@ func TestStress(t *testing.T) {
 	if len(m) != 1 || m[0].Tmpfs["/stress"] != "size=65m" || !strings.Contains(strings.Join(m[0].Cmd, " "), "count=64") {
 		t.Errorf("memory helper %+v", m)
 	}
+	stressorDiesWithItsHelper(t, strings.Join(m[0].Cmd, " "))
 
 	for _, req := range []*chaos.FaultReq{
 		{Kind: chaos.CapCPUStress, Component: "db", Load: 50},
@@ -268,6 +270,23 @@ func TestStress(t *testing.T) {
 	} {
 		_, err := tg.InjectFault(context.Background(), req)
 		code(t, err, codes.InvalidArgument)
+	}
+}
+
+// stressorDiesWithItsHelper checks a stress script keeps the helper's own
+// shell out of the target's cgroup, moving only its workers there, and is
+// bounded by the target's life and a deadline. A shell that moves itself
+// leaves its container's cgroup empty, so removing the helper cannot stop
+// it, and the stressor outlives every revert.
+func stressorDiesWithItsHelper(t *testing.T, script string) {
+	t.Helper()
+	if strings.Contains(script, `echo $$ >`) || !strings.Contains(script, `echo $! > "$procs"`) {
+		t.Errorf("the helper's own shell joins the target's cgroup:\n%s", script)
+	}
+	for _, want := range []string{`while kill -0 $T`, `-lt "$END"`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the stressor is not bounded (%s missing):\n%s", want, script)
+		}
 	}
 }
 

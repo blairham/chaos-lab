@@ -302,14 +302,37 @@ func megabytes(s string) (int, error) {
 	return n, nil
 }
 
-// joinCgroup is the start of a stress helper's script: move its own shell
-// into the cgroup of the process pid, so everything it starts is charged to
-// that container.
-func joinCgroup(pid int) string {
-	return fmt.Sprintf(
-		`cg=$(cut -d: -f3 /proc/%d/cgroup) && echo $$ > "/sys/fs/cgroup${cg}/cgroup.procs" || exit 3; `,
-		pid,
-	)
+// maxStressLifetime bounds a stressor whose fault names no duration: one
+// whose Target died without reverting it stops by itself after this long.
+const maxStressLifetime = time.Hour
+
+// stressScript is a stress helper's script. The helper's own shell stays in
+// the helper's cgroup, so removing the helper always stops it; only the
+// workers it starts are moved into the cgroup of the target's process pid,
+// where their CPU and memory are charged. A CPU worker spins only while the
+// helper's shell and the target both live, so it ends with either, however
+// the helper is removed; the shell itself exits when the target does, or
+// once lifetime has passed. A memory worker writes its share into the
+// helper's tmpfs after joining the cgroup, so the pages are charged there,
+// and they are freed with the helper's tmpfs.
+func stressScript(pid int, cpu bool, workers, mb int, lifetime time.Duration) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `T=%d; I=$$; END=$(( $(date +%%s) + %d )); `, pid, int(lifetime.Seconds()))
+	b.WriteString(`cg=$(cut -d: -f3 /proc/$T/cgroup); procs="/sys/fs/cgroup${cg}/cgroup.procs"; `)
+	b.WriteString(`if [ -z "$cg" ] || [ ! -w "$procs" ]; then echo "cannot join the cgroup of pid $T" >&2; exit 3; fi; `)
+	fmt.Fprintf(&b, `for w in $(seq %d); do `, workers)
+	if cpu {
+		b.WriteString(`( while kill -0 $I 2>/dev/null && kill -0 $T 2>/dev/null; do :; done ) & `)
+		b.WriteString(`echo $! > "$procs" || { kill -KILL $!; echo "cannot move worker $w" >&2; exit 3; }; `)
+	} else {
+		b.WriteString(`mkfifo /tmp/go$w; `)
+		fmt.Fprintf(&b, `( read g < /tmp/go$w; dd if=/dev/zero of=/stress/w$w bs=1M count=%d 2>/dev/null ) & `, mb)
+		b.WriteString(`echo $! > "$procs" || { kill -KILL $!; echo "cannot move worker $w" >&2; exit 3; }; `)
+		b.WriteString(`echo > /tmp/go$w; wait $! || { echo "worker $w could not write its memory" >&2; exit 4; }; `)
+	}
+	b.WriteString(`done; echo ready; `)
+	b.WriteString(`while kill -0 $T 2>/dev/null && [ "$(date +%s)" -lt "$END" ]; do sleep 1; done`)
+	return b.String()
 }
 
 // stress starts, per container, a helper that joins its cgroup and burns CPU
@@ -320,26 +343,24 @@ func (t *Target) stress(
 	comp []container,
 ) (func(context.Context) error, error) {
 	workers := max(int(req.GetWorkers()), 1)
-	var body string
+	cpu := req.GetKind() == chaos.CapCPUStress
+	var mb int
 	var tmpfs map[string]string
-	if req.GetKind() == chaos.CapCPUStress {
+	if cpu {
 		if l := req.GetLoad(); l != 0 && l != 100 {
 			return nil, status.Errorf(codes.InvalidArgument,
 				"cpu-stress: the docker Target burns whole CPUs, so load must be 100 (or unset), not %d", l)
 		}
-		body = fmt.Sprintf(`for w in $(seq %d); do (while :; do :; done) & done; echo ready; wait`, workers)
 	} else {
-		mb, err := megabytes(req.GetSize())
-		if err != nil {
+		var err error
+		if mb, err = megabytes(req.GetSize()); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "memory-stress: %v", err)
 		}
 		tmpfs = map[string]string{"/stress": fmt.Sprintf("size=%dm", mb*workers+1)}
-		body = fmt.Sprintf(
-			`for w in $(seq %d); do dd if=/dev/zero of=/stress/w$w bs=1M count=%d 2>/dev/null || exit 4; done; `+
-				`echo ready; exec sleep 2147483647`,
-			workers,
-			mb,
-		)
+	}
+	lifetime := maxStressLifetime
+	if d, err := time.ParseDuration(req.GetDuration()); err == nil && d > 0 {
+		lifetime = d + time.Minute // the Target's own timer reverts it first
 	}
 	if err := t.ensureImage(ctx); err != nil {
 		return nil, status.Errorf(codes.Unavailable, "the helper image %s: %v", HelperImage, err)
@@ -359,7 +380,7 @@ func (t *Target) stress(
 		return errors.Join(errs...)
 	}
 	for _, c := range comp {
-		spec := t.helperSpec("stress", []string{"sh", "-c", joinCgroup(c.State.Pid) + body})
+		spec := t.helperSpec("stress", []string{"sh", "-c", stressScript(c.State.Pid, cpu, workers, mb, lifetime)})
 		spec.Tmpfs = tmpfs
 		id, err := t.startHelper(ctx, spec)
 		if id != "" {
