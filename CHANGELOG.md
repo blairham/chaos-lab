@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.15.0](https://github.com/blairham/chaos-lab/compare/v0.14.0...v0.15.0) (2026-12-31)
+
+
+### Added
+
+* **dockertarget:** a Target for docker environments ([#129](https://github.com/blairham/chaos-lab/issues/129)) ([63ed420](https://github.com/blairham/chaos-lab/commit/63ed4203bebcd2f187adf0d7287173fbbd17fe43))
+* **proto:** generic fault primitives on every Target ([#124](https://github.com/blairham/chaos-lab/issues/124)) ([51dc285](https://github.com/blairham/chaos-lab/commit/51dc285ba9de77c54848e2fe4ef1e22ed2fc9d40)), closes [#123](https://github.com/blairham/chaos-lab/issues/123)
+
+
+### Fixed
+
+* **ci:** give the kube integration tests a deadline with headroom ([#136](https://github.com/blairham/chaos-lab/issues/136)) ([a98aeeb](https://github.com/blairham/chaos-lab/commit/a98aeeb358c7a530f2c36496521cf596bf6196cc)), closes [#135](https://github.com/blairham/chaos-lab/issues/135)
+* **ci:** make E2E (kubernetes)'s absence checks able to fail ([#134](https://github.com/blairham/chaos-lab/issues/134)) ([a6b50be](https://github.com/blairham/chaos-lab/commit/a6b50be8d3e81a23539335d666fcfa79f46a5a03)), closes [#130](https://github.com/blairham/chaos-lab/issues/130)
+* **run:** -attach-owner finds a kept environment under its owner ([2a90b2f](https://github.com/blairham/chaos-lab/commit/2a90b2f006164ef0322f7cc1b833c300b580f478))
+* **run:** an attach by name reads HTTP ports and ready paths from its -stack files ([2a90b2f](https://github.com/blairham/chaos-lab/commit/2a90b2f006164ef0322f7cc1b833c300b580f478))
+
 ## [0.14.0](https://github.com/blairham/chaos-lab/compare/v0.13.0...v0.14.0) (2026-12-29)
 
 
