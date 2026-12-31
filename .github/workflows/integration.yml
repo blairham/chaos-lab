@@ -71,3 +71,41 @@ jobs:
           grep -q '^--- PASS: TestIntegrationRemoteRole ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationRedis ' "$RUNNER_TEMP/it.log"
           grep -q '^--- PASS: TestIntegrationKafka ' "$RUNNER_TEMP/it.log"
+
+  docker:
+    # The docker Target's conformance suite on the runner's own daemon, on a
+    # stack the docker-compose engine brings up: with the privileged helpers
+    # (every fault observed) and without them (each refused with the reason).
+    name: Target conformance (docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Require each mode's pass line and every fault's, so a run that
+      # skipped them fails.
+      - name: Run the docker conformance suite
+        run: |
+          set -euo pipefail
+          go test -tags integration -run TestIntegrationConformance -v -count=1 ./internal/dockertarget/ \
+            2>&1 | tee "$RUNNER_TEMP/it.log"
+          grep -q '^--- PASS: TestIntegrationConformance ' "$RUNNER_TEMP/it.log"
+          for mode in helpers no-helpers; do
+            for f in network-partition network-delay cpu-stress memory-stress pause; do
+              grep -q -- "--- PASS: TestIntegrationConformance/$mode/Fault/$f " "$RUNNER_TEMP/it.log"
+            done
+          done
+
+      # Nothing the run made is left: no stack container, no helper.
+      - name: Check nothing is left
+        run: |
+          set -euo pipefail
+          left=$(docker ps -aq --filter label=io.github.blairham.compose-rigging.owner=chaos-lab-it)
+          helpers=$(docker ps -aq --filter label=io.github.blairham.chaos-lab.helper)
+          if [ -n "$left$helpers" ]; then docker ps -a; exit 1; fi

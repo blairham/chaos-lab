@@ -11,6 +11,7 @@ require (
 	github.com/blairham/cluster-providers v0.13.0
 	github.com/blairham/cluster-providers/plugin v0.3.0
 	github.com/blairham/cluster-providers/runtime v0.4.0
+	github.com/blairham/compose-rigging v0.2.0
 	github.com/blairham/plugin-registry v0.7.0
 	github.com/blairham/stack-spec v0.9.0
 	github.com/blairham/stack-spec/plugin v0.1.0

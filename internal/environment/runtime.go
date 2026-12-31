@@ -62,6 +62,27 @@ type Block struct {
 	// whose owner runs one: <namespace>/<service>:<port>, or a URL. It wins
 	// over the prometheus add-on's.
 	Prometheus string `yaml:"prometheus"`
+	// Docker tunes the docker Target, for a backend whose provider makes
+	// docker sessions.
+	Docker DockerBlock `yaml:"docker"`
+}
+
+// DockerBlock is blocks.chaos-lab.docker.
+type DockerBlock struct {
+	// PrivilegedHelpers lets the docker Target run short-lived privileged
+	// containers in the host's pid namespace, which can see and signal
+	// every process on the daemon's host (root-equivalent there): they kill
+	// a container as a crash would, run tc in its network namespace and run
+	// stressors in its cgroup. Unset means true. false turns them off:
+	// HardKill then replaces containers, and kill-in-place,
+	// network-partition, network-delay, cpu-stress and memory-stress are
+	// not offered.
+	PrivilegedHelpers *bool `yaml:"privilegedHelpers"`
+}
+
+// helpersOff is whether the block turns the privileged helpers off.
+func (d DockerBlock) helpersOff() bool {
+	return d.PrivilegedHelpers != nil && !*d.PrivilegedHelpers
 }
 
 // Compiled returns the cluster providers compiled into chaos-lab: kind,
@@ -97,6 +118,9 @@ var DefaultPlugins = map[string]string{
 	addonType + "chaosmesh":    zeroDotOne, // placement
 	addonType + "prometheus":   zeroDotOne, // relay
 	engineType + DefaultEngine: zeroDotOne,
+	// The engine a docker backend deploys with (the docker Target's). The
+	// plugin is versioned apart from its module: plugins/docker-compose/v0.1.x.
+	engineType + "docker-compose": zeroDotOne,
 }
 
 // zeroDotOne is any 0.1.x release.

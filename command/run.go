@@ -16,6 +16,7 @@ import (
 	"github.com/blairham/cluster-providers/cluster"
 	"github.com/blairham/stack-spec/engine"
 
+	"github.com/blairham/chaos-lab/internal/dockertarget"
 	"github.com/blairham/chaos-lab/internal/environment"
 	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/internal/kubetarget"
@@ -225,7 +226,7 @@ func (c *RunCommand) Run(args []string) int {
 		Keep:        opts.Keep,
 		StackFiles:  opts.Stack,
 		WorkDir:     workDir,
-		NewTarget:   newKubeTarget,
+		NewTarget:   newTarget(env.services),
 		BuiltinCaps: kubetarget.BuiltinCaps,
 		Extensions:  mgr.Extensions(),
 	}, &uiSink{c.Meta})
@@ -246,6 +247,9 @@ func (c *RunCommand) Run(args []string) int {
 // record names it.
 type runEnvironment struct {
 	provider host.Provider
+	// services is the engine's service operations for a docker
+	// environment the provider described; nil for one described by hand.
+	services func(*chaos.EnvironmentDescriptor) dockertarget.Services
 	// registry is the plugin host, once a plugin was resolved through it.
 	registry func() *pluginHost
 	close    func()
@@ -270,11 +274,15 @@ func (c *RunCommand) environment(opts RunOptions, workDir string) (*runEnvironme
 		if err != nil {
 			return nil, err
 		}
+		detected, label := kubetarget.DetectedCaps, "attach:"+env.GetKubeContext()
+		if env.GetDockerHost() != "" {
+			detected, label = dockertarget.DetectedCaps, "attach:"+env.GetDockerHost()
+		}
 		return &runEnvironment{
-			provider: host.StaticProvider{Env: env, Detected: kubetarget.DetectedCaps},
+			provider: host.StaticProvider{Env: env, Detected: detected},
 			registry: func() *pluginHost { return nil },
 			close:    func() {},
-			label:    "attach:" + env.GetKubeContext(),
+			label:    label,
 		}, nil
 	}
 	if opts.AttachName != "" && !opts.Attach {
@@ -317,6 +325,7 @@ func (c *RunCommand) environment(opts RunOptions, workDir string) (*runEnvironme
 	}
 	return &runEnvironment{
 		provider: p,
+		services: p.DockerServices,
 		registry: src.Built,
 		close: func() {
 			//nolint:errcheck // shutting down: an attached session or a plugin that will not stop
@@ -325,6 +334,25 @@ func (c *RunCommand) environment(opts RunOptions, workDir string) (*runEnvironme
 		label:   "backend:" + p.Label(),
 		backend: p.Label(),
 	}, nil
+}
+
+// newTarget builds the Target a descriptor calls for: the docker Target
+// for one that names a docker host, else the kube Target.
+func newTarget(services func(*chaos.EnvironmentDescriptor) dockertarget.Services) host.TargetFactory {
+	return func(ctx context.Context, env *chaos.EnvironmentDescriptor) (chaos.TargetServer, func(), error) {
+		if env.GetDockerHost() == "" {
+			return newKubeTarget(ctx, env)
+		}
+		var opts dockertarget.Options
+		if services != nil {
+			opts.Services = services(env)
+		}
+		t, err := dockertarget.New(ctx, env, opts)
+		if err != nil {
+			return nil, nil, err
+		}
+		return t, t.Close, nil
+	}
 }
 
 func newKubeTarget(ctx context.Context, env *chaos.EnvironmentDescriptor) (chaos.TargetServer, func(), error) {
