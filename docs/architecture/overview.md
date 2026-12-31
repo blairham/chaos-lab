@@ -68,7 +68,8 @@ or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
 | Package | What it does |
 | --- | --- |
 | `cmd/chaos-lab` | `main`, one line |
-| `cmd/chaos-lab-exec-scenario` | the bridge that fronts a non-Go scenario as a plugin; the child speaks plain gRPC on a unix socket |
+| `cmd/chaos-lab-exec-scenario` | a thin `main` over `pkg/bridge` |
+| `pkg/bridge` | the bridge that fronts a non-Go scenario as a plugin; the child speaks plain gRPC on a unix socket. A binary that embeds the host can be its own bridge (`ServeIfRequested`, `host.BridgeSelf`) |
 | `command` | the CLI: one type and file per command, the config file, and the plugin registry's shared commands |
 | `pkg/chaos` | **the contract**: `chaos.proto`, the generated stubs, the capability names and the handshakes; imports nothing else from this repo |
 | `sdk/go/scenario` | the Go SDK for scenario authors |

@@ -46,8 +46,13 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
 ## Project Structure
 
 - `cmd/chaos-lab/` — `main`, one line.
-- `cmd/chaos-lab-exec-scenario/` — the bridge that fronts a non-Go scenario (Node, Python, .NET) as a go-plugin
-  plugin; the child speaks plain gRPC on a unix socket.
+- `cmd/chaos-lab-exec-scenario/` — a thin `main` over `pkg/bridge`.
+- `pkg/bridge/` — the bridge that fronts a non-Go scenario (Node, Python, .NET) as a go-plugin
+  plugin; the child speaks plain gRPC on a unix socket. `Serve` takes the caller's slog handler.
+  A binary that embeds the host is its own bridge (#97): it calls `bridge.ServeIfRequested` first
+  thing in `main` (it serves when the scenario handshake cookie is set and a manifest resolves) and
+  `Manager.SetBridge(host.BridgeSelf)`; a copy of it installed as `<name>-scenario` beside a
+  manifest serves that manifest too. `$CHAOSLAB_BRIDGE` wins over `SetBridge`.
 - `command/` — the CLI: one type and file per command (`list`, `run`, `history`, `version`), plus the
   plugin registry's shared commands (`registry.go`; see *Plugins from the registry*), on
   `hashicorp/cli` + `jessevdk/go-flags`. `config.go` reads the config file (`mirrors`, `trust`) and

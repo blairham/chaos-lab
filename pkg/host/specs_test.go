@@ -24,12 +24,28 @@ func TestBridgePathIgnoresAnotherToolsBridge(t *testing.T) {
 	}
 
 	put("exec-scenario")
-	if got, err := bridgePath(); err == nil {
+	if got, err := bridgePath(""); err == nil {
 		t.Errorf("bridgePath = %q with only another tool's bridge on PATH, want an error", got)
 	}
 
 	want := put("chaos-lab-exec-scenario")
-	if got, err := bridgePath(); err != nil || got != want {
+	if got, err := bridgePath(""); err != nil || got != want {
 		t.Errorf("bridgePath = %q, %v; want %q", got, err, want)
+	}
+
+	// A configured bridge wins over the lookup, and $CHAOSLAB_BRIDGE over both.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := bridgePath(BridgeSelf); err != nil || got != exe {
+		t.Errorf("bridgePath(BridgeSelf) = %q, %v; want %q", got, err, exe)
+	}
+	if got, err := bridgePath("/opt/bridge"); err != nil || got != "/opt/bridge" {
+		t.Errorf("bridgePath(path) = %q, %v", got, err)
+	}
+	t.Setenv("CHAOSLAB_BRIDGE", "/env/bridge")
+	if got, err := bridgePath(BridgeSelf); err != nil || got != "/env/bridge" {
+		t.Errorf("bridgePath with $CHAOSLAB_BRIDGE = %q, %v", got, err)
 	}
 }

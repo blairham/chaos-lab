@@ -44,6 +44,7 @@ type Manager struct {
 	log        *slog.Logger
 	stderr     io.Writer // where plugin subprocess stderr is streamed (nil = discard)
 	name       string    // the host's name in launch errors; empty is DefaultName
+	bridge     string    // SetBridge's choice; empty is the lookup bridgePath describes
 	loaded     []*Loaded
 	extensions []*LoadedExtension
 
@@ -74,6 +75,21 @@ func (m *Manager) SetName(name string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.name = name
+}
+
+// BridgeSelf passed to SetBridge makes the running executable the bridge for
+// config-declared (non-Go) scenarios. That executable must call
+// bridge.ServeIfRequested first thing in main.
+const BridgeSelf = "@self"
+
+// SetBridge chooses the bridge LoadSpecs launches: a path to a bridge binary,
+// or BridgeSelf. Empty, the default, looks for chaos-lab-exec-scenario as
+// bridgePath describes. $CHAOSLAB_BRIDGE, when set, wins over either. Call it
+// before LoadSpecs.
+func (m *Manager) SetBridge(bridge string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.bridge = bridge
 }
 
 func hclogAdapter() hclog.Logger {
