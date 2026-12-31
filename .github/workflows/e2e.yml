@@ -118,14 +118,20 @@ jobs:
           set -eux
           cd "$RUNNER_TEMP/e2e"
           cl() { chaos-lab run -plugin-dir "$GITHUB_WORKSPACE/bin/plugins" -backend run -stack stack.yaml -fail-on-skip "$@"; }
-          ! kind get clusters | grep -x "$RUN_CLUSTER"
+          # A `! cmd` never trips set -e (#130), so each absence is an if.
+          gone() {
+            if kind get clusters | grep -x "$RUN_CLUSTER"; then
+              echo "cluster $RUN_CLUSTER is still there"; exit 1
+            fi
+          }
+          gone
           cl -s HardKillRecovery --set component=web | tee hardkill.txt
           grep -E '^PASS +HardKillRecovery' hardkill.txt
-          ! kind get clusters | grep -x "$RUN_CLUSTER"
+          gone
           cl -s NetworkPartitionRecovery --set component=web --set dependency=api | tee partition.txt
           grep -E '^PASS +NetworkPartitionRecovery' partition.txt
           # The cluster this run created is deleted with everything in it.
-          ! kind get clusters | grep -x "$RUN_CLUSTER"
+          gone
           test -z "$(docker ps -aq --filter "label=io.x-k8s.kind.cluster=$RUN_CLUSTER")"
       - name: On a cluster that was already there, remove only what the run installed
         run: |
@@ -139,7 +145,9 @@ jobs:
           grep -E '^PASS +HardKillRecovery' kept1.txt
           grep 'uninstalling chaosmesh, which this run installed' kept1.txt
           kind get clusters | grep -x "$KEPT_CLUSTER"
-          ! k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .
+          if k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .; then
+            echo "chaosmesh, which the run installed, is still installed"; exit 1
+          fi
           # 2. chaosmesh installed before the run (a kept run leaves it) is left alone.
           cl -s HardKillRecovery --set component=web -keep | tee kept2.txt
           grep -E '^PASS +HardKillRecovery' kept2.txt
@@ -147,7 +155,9 @@ jobs:
           k get crd podchaos.chaos-mesh.org
           cl -s HardKillRecovery --set component=web | tee kept3.txt
           grep -E '^PASS +HardKillRecovery' kept3.txt
-          ! grep uninstalling kept3.txt
+          if grep uninstalling kept3.txt; then
+            echo "the run uninstalled an add-on that was there before it"; exit 1
+          fi
           k get deployment -A -l app.kubernetes.io/name=chaos-mesh -o name | grep .
           k get crd podchaos.chaos-mesh.org
           kind get clusters | grep -x "$KEPT_CLUSTER"
@@ -187,7 +197,9 @@ jobs:
         if: always()
         run: |
           set -eux
-          ! pgrep -fl -- "$GITHUB_WORKSPACE/build/chaos-lab|$GITHUB_WORKSPACE/bin/plugins/|$XDG_DATA_HOME/plugin-registry/"
+          if pgrep -fl -- "$GITHUB_WORKSPACE/build/chaos-lab|$GITHUB_WORKSPACE/bin/plugins/|$XDG_DATA_HOME/plugin-registry/"; then
+            echo "a process chaos-lab started is still running"; exit 1
+          fi
           sha256sum -c "$RUNNER_TEMP/kubeconfig.before"
       - name: Delete the clusters
         if: always()
