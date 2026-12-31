@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/blairham/cluster-providers/cluster"
+	"github.com/blairham/cluster-providers/docker"
 	"github.com/blairham/cluster-providers/runtime"
 	"github.com/blairham/stack-spec/backends"
 	"github.com/blairham/stack-spec/engine"
@@ -72,6 +73,11 @@ func TestDockerBackendPromisesTheDockerTargetsCapabilities(t *testing.T) {
 			p, err := NewProvider(nil, res)
 			if err != nil {
 				t.Fatal(err)
+			}
+			// The docker provider finds its daemon only by its own name:
+			// chaos-lab's default never matches.
+			if name := p.backend().Name; name != docker.DefaultName() {
+				t.Errorf("a docker backend looks its daemon up as %q, want %q", name, docker.DefaultName())
 			}
 			info, err := p.Info(context.Background())
 			if err != nil {

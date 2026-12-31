@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/blairham/cluster-providers/cluster"
+	"github.com/blairham/cluster-providers/docker"
 	"github.com/blairham/cluster-providers/runtime"
 	"github.com/blairham/stack-spec/backends"
 	"github.com/blairham/stack-spec/engine"
@@ -65,8 +66,21 @@ func NewProvider(rt *Runtime, res *backends.Resolved) (*Provider, error) {
 	}
 	if b.Cluster == "" {
 		b.Cluster = DefaultCluster
+		if res.Session.Value == backends.SessionDocker {
+			b.Cluster = dockerDaemonName(res)
+		}
 	}
 	return &Provider{rt: rt, resolved: res, block: b, label: backendLabel(res), runs: map[string]*run{}}, nil
+}
+
+// dockerDaemonName is the name a docker provider's daemon answers to: its
+// options' name, else the provider's default. The provider finds only that
+// name and never creates one, so chaos-lab's own default would not be found.
+func dockerDaemonName(res *backends.Resolved) string {
+	if o, ok := res.ProviderOptions.Value.(*docker.Options); ok && o != nil && o.Name != "" {
+		return o.Name
+	}
+	return docker.DefaultName()
 }
 
 // WithAttach names the environment Attach describes: ref.Name is the name
@@ -166,7 +180,11 @@ func (p *Provider) Provision(
 	p.runs[req.RunID] = r
 	p.mu.Unlock()
 
-	p.step(fmt.Sprintf("bringing up backend %s (cluster %s)", p.label, p.block.Cluster))
+	if p.docker() {
+		p.step(fmt.Sprintf("bringing up backend %s (the provider's docker daemon)", p.label))
+	} else {
+		p.step(fmt.Sprintf("bringing up backend %s (cluster %s)", p.label, p.block.Cluster))
+	}
 	env, err := p.rt.Up(ctx, p.backend())
 	if err != nil {
 		return nil, fmt.Errorf("backend %s: %w", p.label, err)
