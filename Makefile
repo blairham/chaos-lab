@@ -65,6 +65,11 @@ test:
 IT_CLUSTER ?= chaos-lab-it
 IT_CHAOS_MESH ?= 0
 IT_VCLUSTER ?= 0
+# go test's own deadline for the integration package. Its 10m default was too
+# close: with Chaos Mesh the package takes 9 to 10 minutes since the generic
+# fault cases (#124, #135), where it took 5 before. 20m is about twice the
+# slowest green run and still fits integration.yml's 30-minute job limit.
+IT_TIMEOUT ?= 20m
 CHAOS_MESH_VERSION ?= 2.8.10
 VCLUSTER_VERSION ?= 0.38.1
 IT_HOST := $(BUILD_DIR)/it.kubeconfig
@@ -95,7 +100,7 @@ integration:
 	fi; \
 	[ $$s -ne 0 ] || CHAOS_LAB_IT_CHAOS_MESH=$(IT_CHAOS_MESH) CHAOS_LAB_IT_VCLUSTER=$(IT_VCLUSTER) \
 		CHAOS_LAB_IT_KUBECONFIG=$(CURDIR)/$(IT_KUBECONFIG) CHAOS_LAB_IT_CONTEXT=$(IT_CONTEXT) \
-		go test -tags integration -race -count=1 -run '^TestIntegration' -v ./internal/kubetarget/ || s=$$?; \
+		go test -tags integration -race -count=1 -timeout $(IT_TIMEOUT) -run '^TestIntegration' -v ./internal/kubetarget/ || s=$$?; \
 	kind delete cluster --name $(IT_CLUSTER) --kubeconfig $(IT_HOST); exit $$s
 
 fmt:
