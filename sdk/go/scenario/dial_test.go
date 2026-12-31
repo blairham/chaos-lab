@@ -30,7 +30,7 @@ func (b bigLogs) LogLinesSince(context.Context, *chaos.LogReq) (*chaos.LogLines,
 func TestDialTargetReceivesRepliesOver4MB(t *testing.T) {
 	// os.MkdirTemp, not t.TempDir: a unix socket path is capped near 104 bytes, and
 	// t.TempDir nests the test name.
-	dir, err := os.MkdirTemp("", "k5d")
+	dir, err := os.MkdirTemp("", "chaos-lab-dial")
 	if err != nil {
 		t.Fatal(err)
 	}
