@@ -129,6 +129,10 @@ source:
 release:
   draft: false
   replace_existing_draft: true
+  # A re-run of a failed release job uploads every asset again; without this,
+  # GitHub refuses each one as already_exists and the re-run cannot get past
+  # the upload to the step that failed (#137).
+  replace_existing_artifacts: true
   prerelease: auto
   mode: replace
   footer: |
