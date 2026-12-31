@@ -357,7 +357,13 @@ compose-rigging stack with helpers on and off.
 NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos and TimeChaos. With `component` (and
 `target_component`) on the request, the Target writes the selectors from the descriptor, so a fault
 selects the same pods as every other primitive on any backend. Every selector is pinned to the
-environment's namespaces; one naming another namespace is refused. Wait returns on `AllInjected`;
+environment's namespaces; one naming another namespace is refused. A raw `spec_json` selector that
+names no namespaces gets the namespace of the one component whose descriptor labels its
+`labelSelectors` contain (the default namespace when none or several match), and `pods` keyed by
+`""` are looked up and keyed by the one environment namespace holding them (refused when none or
+several do). With no `component`, the experiment is created in the namespace its own selector was
+pinned to. Without this a partition to a component in another namespace selected nothing
+(`internal/kubetarget/selectorns_test.go`). Wait returns on `AllInjected`;
 Revert deletes and returns once the experiment is gone (recovered). When it is not gone in two
 minutes, the error quotes Chaos Mesh (`internal/kubetarget/chaosstuck.go`): each target's phase and last
 failed operation, and the experiment's warning events. **IOChaos is refused on arm64

@@ -96,8 +96,14 @@ func (t *Target) InjectChaosMesh(ctx context.Context, req *chaos.ChaosMeshReq) (
 	if ns == "" {
 		return nil, status.Error(codes.FailedPrecondition, "the environment names no namespace for the experiment")
 	}
-	if err := t.pinNamespaces(spec, ns); err != nil {
+	pinned, err := t.pinNamespaces(ctx, spec, ns)
+	if err != nil {
 		return nil, err
+	}
+	if req.GetComponent() == "" {
+		// The experiment lives with its victims, as it does when the Target
+		// writes the selector from a component.
+		ns = pinned
 	}
 	if d := req.GetDuration(); d != "" {
 		spec["duration"] = d
@@ -294,18 +300,30 @@ func (t *Target) envNamespaces() map[string]bool {
 }
 
 // pinNamespaces keeps every selector in spec inside the environment: one with
-// no namespaces gets the experiment's own, and one naming another namespace
-// is refused.
-func (t *Target) pinNamespaces(spec map[string]any, ns string) error {
+// no namespaces gets the namespace its pods or labels belong in (see
+// selectorNamespace), else the experiment's own, and one naming a namespace
+// outside the environment is refused. It returns the namespace the top-level
+// selector was pinned to, or ns when the selector named its own.
+func (t *Target) pinNamespaces(ctx context.Context, spec map[string]any, ns string) (string, error) {
 	allowed := t.envNamespaces()
-	check := func(where string, sel map[string]any) error { return pinSelector(where, sel, ns, allowed) }
+	check := func(where string, sel map[string]any) (string, error) {
+		if err := t.resolveUnkeyedPods(ctx, where, sel, allowed); err != nil {
+			return "", err
+		}
+		if list, ok := sel["namespaces"].([]any); ok && len(list) > 0 {
+			return ns, pinSelector(where, sel, ns, allowed)
+		}
+		pinned := t.selectorNamespace(sel, ns)
+		return pinned, pinSelector(where, sel, pinned, allowed)
+	}
 	sel, ok := spec["selector"].(map[string]any)
 	if !ok || sel == nil {
 		sel = map[string]any{}
 		spec["selector"] = sel
 	}
-	if err := check("selector", sel); err != nil {
-		return err
+	top, err := check("selector", sel)
+	if err != nil {
+		return "", err
 	}
 	if target, ok := spec["target"].(map[string]any); ok {
 		tsel, tok := target["selector"].(map[string]any)
@@ -313,9 +331,132 @@ func (t *Target) pinNamespaces(spec map[string]any, ns string) error {
 			tsel = map[string]any{}
 			target["selector"] = tsel
 		}
-		return check("target.selector", tsel)
+		if _, err := check("target.selector", tsel); err != nil {
+			return "", err
+		}
 	}
+	return top, nil
+}
+
+// selectorNamespace is the namespace a selector that names none belongs in:
+// that of its pods when they are keyed by one namespace, else that of the one
+// component whose descriptor labels its labelSelectors contain, else def. A
+// caller on the raw spec_json path cannot name the namespace a component runs
+// in, and pinned to the experiment's namespace its selector matches nothing.
+func (t *Target) selectorNamespace(sel map[string]any, def string) string {
+	if pods, ok := sel["pods"].(map[string]any); ok && len(pods) == 1 {
+		for pns := range pods {
+			return pns
+		}
+	}
+	lbls, ok := sel["labelSelectors"].(map[string]any)
+	if !ok || len(lbls) == 0 {
+		return def
+	}
+	var match string
+	n := 0
+	for name, ref := range t.env.GetComponents() {
+		want := ref.GetSelector()
+		if len(want) == 0 {
+			continue
+		}
+		all := true
+		for k, v := range want {
+			if got, ok := lbls[k].(string); !ok || got != v {
+				all = false
+				break
+			}
+		}
+		if all {
+			match, n = name, n+1
+		}
+	}
+	if n != 1 {
+		return def
+	}
+	if _, ns, err := t.component(match); err == nil {
+		return ns
+	}
+	return def
+}
+
+// resolveUnkeyedPods replaces a pods entry keyed by "" (a caller that knows a
+// pod's name but not its namespace) with the one environment namespace that
+// holds every pod it names, and refuses when none or several do.
+func (t *Target) resolveUnkeyedPods(
+	ctx context.Context,
+	where string,
+	sel map[string]any,
+	allowed map[string]bool,
+) error {
+	pods, ok := sel["pods"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	raw, ok := pods[""]
+	if !ok {
+		return nil
+	}
+	list, names, err := unkeyedPodNames(where, raw)
+	if err != nil {
+		return err
+	}
+	var found []string
+	for _, ns := range slices.Sorted(maps.Keys(allowed)) {
+		holds, herr := t.holdsPods(ctx, ns, names)
+		if herr != nil {
+			return herr
+		}
+		if holds {
+			found = append(found, ns)
+		}
+	}
+	if len(found) != 1 {
+		return status.Errorf(
+			codes.InvalidArgument,
+			"%s.pods names %v with no namespace, and %d of the environment's namespaces (%s) hold them all; key them by namespace",
+			where,
+			names,
+			len(found),
+			strings.Join(slices.Sorted(maps.Keys(allowed)), ", "),
+		)
+	}
+	delete(pods, "")
+	if prev, ok := pods[found[0]].([]any); ok {
+		list = append(prev, list...)
+	}
+	pods[found[0]] = list
 	return nil
+}
+
+// unkeyedPodNames reads the pod names of a pods entry keyed by "".
+func unkeyedPodNames(where string, raw any) ([]any, []string, error) {
+	list, ok := raw.([]any)
+	if !ok || len(list) == 0 {
+		return nil, nil, status.Errorf(codes.InvalidArgument, "%s.pods[\"\"] names no pods", where)
+	}
+	names := make([]string, 0, len(list))
+	for _, v := range list {
+		s, ok := v.(string)
+		if !ok || s == "" {
+			return nil, nil, status.Errorf(codes.InvalidArgument, "%s.pods[\"\"] holds %v, not a pod name", where, v)
+		}
+		names = append(names, s)
+	}
+	return list, names, nil
+}
+
+// holdsPods reports whether namespace ns holds every named pod.
+func (t *Target) holdsPods(ctx context.Context, ns string, names []string) (bool, error) {
+	for _, name := range names {
+		if _, err := t.cs.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{}); err != nil {
+			if apierrors.IsNotFound(err) {
+				return false, nil
+			}
+			return false, fmt.Errorf("look up pod %s/%s: %w", ns, name, err)
+		}
+	}
+	return true, nil
 }
 
 // pinSelector gives sel ns when it names no namespaces, and refuses one that
