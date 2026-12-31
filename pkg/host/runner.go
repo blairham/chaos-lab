@@ -83,6 +83,10 @@ type RunOptions struct {
 	// (/tmp/<name>-<uid>) and the component of the host's own log lines.
 	// Empty is DefaultName.
 	HostName string
+	// KeepNote, when set and Keep is, is the step the run prints for the
+	// environment it leaves standing (how to reach it again, in the caller's
+	// own terms). Nil prints nothing.
+	KeepNote func(runID string) string
 	Attach   bool
 	Keep     bool
 }
@@ -156,10 +160,7 @@ func run(
 	b.Provider, b.ProviderVersion = pinfo.Name, pinfo.Version
 
 	required := chaos.RequiredNames(info)
-	possible := append(append([]string(nil), opts.BuiltinCaps...), pinfo.Capabilities...)
-	for _, e := range opts.Extensions {
-		possible = append(possible, e.Info.GetProvides()...)
-	}
+	possible := possibleCaps(opts.BuiltinCaps, pinfo.Capabilities, opts.Extensions)
 	if missing := chaos.MissingCaps(required, possible); len(missing) > 0 {
 		return skipped(
 			scenario,
@@ -178,6 +179,9 @@ func run(
 
 	env, teardown, err := environment(ctx, info, pinfo, opts, sink)
 	defer teardown()
+	if reason, ok := skipReason(err); ok {
+		return skipped(scenario, reason, nil), nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -266,8 +270,9 @@ func environment(
 		return nil, teardown, err
 	}
 	if opts.Keep {
-		note(sink, fmt.Sprintf("--keep: environment %s will be left standing; attach to it with "+
-			"-attach -attach-name %s -attach-owner chaos-lab", runID, runID))
+		if opts.KeepNote != nil {
+			note(sink, opts.KeepNote(runID))
+		}
 	} else {
 		teardown = deferTeardown(ctx, opts.Provider, runID, sink)
 	}
@@ -284,8 +289,26 @@ func environment(
 		Stack:            declared,
 		EnvironmentFiles: files,
 		WorkDir:          workDir,
+		Required:         chaos.RequiredNames(info),
 	}, sink)
 	return env, teardown, err
+}
+
+// possibleCaps is everything a run could offer before anything is stood up:
+// the Target's built-in capabilities, the provider's promise, and what each
+// extension provides, counted only when that extension's own requirements are
+// among the first two (as WrapTarget decides at the second gate). Counting an
+// extension that cannot run here would pass the first gate, provision, and
+// SKIP at the second.
+func possibleCaps(builtin, promised []string, exts []*LoadedExtension) []string {
+	base := append(append([]string(nil), builtin...), promised...)
+	possible := append([]string(nil), base...)
+	for _, e := range exts {
+		if len(chaos.MissingCaps(e.Info.GetRequires(), base)) == 0 {
+			possible = append(possible, e.Info.GetProvides()...)
+		}
+	}
+	return possible
 }
 
 // resolveFiles makes workDir (the current directory when empty) and every
@@ -464,7 +487,6 @@ const teardownTimeout = 5 * time.Minute
 // to the sink, never discarded: it means an environment may still be standing.
 func deferTeardown(ctx context.Context, p Provider, runID string, sink Sink) func() {
 	return func() {
-		note(sink, "tearing down environment "+runID)
 		tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
 		defer cancel()
 		if err := p.Teardown(tctx, runID, sink); err != nil {

@@ -41,6 +41,36 @@ type ProvisionRequest struct {
 	// EnvironmentFiles are the scenario's stack files, absolute. When set,
 	// they say what to stand up and Stack only overlays them.
 	EnvironmentFiles []string
+	// Required are the capability names the scenario requires, so a provider
+	// can prepare for them before it provisions (install an operator a fault
+	// needs, say). Ignoring it is fine.
+	Required []string
+}
+
+// ErrSkip makes the run a SKIP rather than an error when it is wrapped in an
+// error Provision or Attach returns: the environment cannot serve this scenario, and
+// nothing about the scenario failed. A *SkipError carries the reason the SKIP
+// reports; a bare ErrSkip reports the error's own text.
+var ErrSkip = errors.New("skip")
+
+// SkipError is a provider's SKIP with its reason.
+type SkipError struct{ Reason string }
+
+func (e *SkipError) Error() string { return e.Reason }
+
+// Is makes errors.Is(err, ErrSkip) true for a *SkipError too.
+func (e *SkipError) Is(target error) bool { return target == ErrSkip }
+
+// skipReason is the SKIP reason a provider's error carries, if it is one.
+func skipReason(err error) (string, bool) {
+	if err == nil || !errors.Is(err, ErrSkip) {
+		return "", false
+	}
+	var se *SkipError
+	if errors.As(err, &se) {
+		return se.Reason, true
+	}
+	return err.Error(), true
 }
 
 // Provider is the runner's view of where an environment comes from.

@@ -81,7 +81,13 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   run-record directory are the caller's. What the run names on the machine or in its own log lines
   (the `/tmp/<name>-<uid>` socket fallback, the component of the host's log lines, the host in
   launch errors) comes from `RunOptions.HostName` and `Manager.SetName`, `chaos-lab` by default.
-  Its API follows semver: a breaking change takes the release-please major bump. `provider.go` is the environment interface the runner drives (`Info`, `Provision`, `Attach`,
+  Its API follows semver: a breaking change takes the release-please major bump. A provider can
+  SKIP a run by returning an error wrapping `host.ErrSkip` (or a `*host.SkipError` with the
+  reason) from `Provision` or `Attach`; `ProvisionRequest.Required` tells it what the scenario
+  needs before it provisions. The runner prints no teardown line and no keep note of its own: a
+  provider narrates its teardown through its sink, and the caller words the keep note
+  (`RunOptions.KeepNote`). The first SKIP gate counts an extension's `Provides` only when its
+  `Requires` are possible, as `WrapTarget` does at the second (#145). `provider.go` is the environment interface the runner drives (`Info`, `Provision`, `Attach`,
   `Teardown`), with `StaticProvider` for `-attach` from flags. Every plugin is launched through
   plugin-registry's shared host (`github.com/blairham/plugin-registry/launch`, wired in `launch.go`)
   as one of the two protocol families `pkg/chaos` declares (`ScenarioFamily`, `ExtensionFamily`).
