@@ -18,7 +18,7 @@ import (
 
 // What client_golang serves: a counter vec, a gauge, a histogram, a counter
 // vec with no child yet, and an escaped label.
-const exposition = `# HELP http_requests_total Requests.
+const clientGolangExposition = `# HELP http_requests_total Requests.
 # TYPE http_requests_total counter
 http_requests_total{code="200",method="GET"} 12
 http_requests_total{method="GET",code="503"} 3
@@ -66,7 +66,7 @@ func TestSelectSeries(t *testing.T) {
 		// a prefix of a real name is not that name
 		{name: "http_requests", wantPresent: false, want: map[string]float64{}},
 	} {
-		got, present, err := selectSeries([]byte(exposition), tc.name, tc.labels)
+		got, present, err := selectSeries([]byte(clientGolangExposition), tc.name, tc.labels)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -80,7 +80,7 @@ func TestSelectSeries(t *testing.T) {
 			}
 		}
 	}
-	got, _, err := selectSeries([]byte(exposition), "weird_value", nil)
+	got, _, err := selectSeries([]byte(clientGolangExposition), "weird_value", nil)
 	if err != nil || !math.IsNaN(got[""]) {
 		t.Errorf("NaN: %v, %v", got, err)
 	}
@@ -97,7 +97,7 @@ func TestSelectSeriesRejectsMalformedLines(t *testing.T) {
 }
 
 func FuzzSelectSeries(f *testing.F) {
-	f.Add([]byte(exposition), "http_requests_total")
+	f.Add([]byte(clientGolangExposition), "http_requests_total")
 	f.Fuzz(func(_ *testing.T, body []byte, name string) {
 		_, _, _ = selectSeries(body, name, map[string]string{"a": "b"}) //nolint:errcheck // must not panic
 	})
@@ -118,7 +118,7 @@ func metricsServer(t *testing.T, code int, body string) *httptest.Server {
 }
 
 func TestPodMetricScrapesTheComponent(t *testing.T) {
-	srv := metricsServer(t, http.StatusOK, exposition)
+	srv := metricsServer(t, http.StatusOK, clientGolangExposition)
 	ref := apiRef()
 	ref.HttpPort = 8080
 	tg, _ := newFake(env(map[string]*chaos.ComponentRef{"api": ref}), apiPod("api-a"))
