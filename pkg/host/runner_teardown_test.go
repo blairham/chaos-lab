@@ -18,6 +18,7 @@ import (
 // fakeProvider is a provisioning provider that records how it was called.
 type fakeProvider struct {
 	provisionErr   error
+	attachErr      error
 	teardownErr    error
 	teardownCtxErr error
 	info           *ProviderInfo
@@ -53,6 +54,9 @@ func (p *fakeProvider) Provision(
 
 func (p *fakeProvider) Attach(context.Context) (*chaos.EnvironmentDescriptor, error) {
 	p.attaches++
+	if p.attachErr != nil {
+		return nil, p.attachErr
+	}
 	return p.descriptor(), nil
 }
 

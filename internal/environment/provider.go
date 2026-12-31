@@ -298,6 +298,7 @@ func (p *Provider) DockerServices(env *chaos.EnvironmentDescriptor) dockertarget
 // the run cannot tell the two apart.
 func (p *Provider) Teardown(ctx context.Context, runID string, sink host.Sink) error {
 	defer p.setSink(sink)()
+	p.step("tearing down environment " + runID)
 	p.mu.Lock()
 	r := p.runs[runID]
 	delete(p.runs, runID)

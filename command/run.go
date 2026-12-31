@@ -224,6 +224,7 @@ func (c *RunCommand) Run(args []string) int {
 		Provider:    env.provider,
 		Attach:      opts.Attach,
 		Keep:        opts.Keep,
+		KeepNote:    keepNote,
 		StackFiles:  opts.Stack,
 		WorkDir:     workDir,
 		NewTarget:   newTarget(env.services),
@@ -347,6 +348,13 @@ func (c *RunCommand) environment(opts RunOptions, workDir string) (*runEnvironme
 		label:   "backend:" + p.Label(),
 		backend: p.Label(),
 	}, nil
+}
+
+// keepNote is what -keep prints for the environment it leaves standing: the
+// flags that attach to it again.
+func keepNote(runID string) string {
+	return fmt.Sprintf("--keep: environment %s will be left standing; attach to it with "+
+		"-attach -attach-name %s -attach-owner chaos-lab", runID, runID)
 }
 
 // newTarget builds the Target a descriptor calls for: the docker Target
