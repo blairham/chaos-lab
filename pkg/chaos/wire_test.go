@@ -29,22 +29,32 @@ const wireHeader = `// The shared wire of chaos.proto, pinned by TestSharedWireO
 // of it, as a subset, never had. Everything else is the shared wire, which
 // those programs decode: it may only grow. ContainerUsage and
 // PodList.statuses came later; the Environment service and its messages were
-// chaos-lab's own until v0.14.0.
+// chaos-lab's own until v0.14.0. The generic faults (InjectFault, RevertFault
+// and their messages), ChaosMeshReq's component fields and
+// TargetInfo.unavailable were added after the wire was frozen.
 var notShared = map[protoreflect.FullName]bool{
-	"chaoslab.ContainerUsageReq":     true,
-	"chaoslab.ContainerUsage":        true,
-	"chaoslab.ContainerUsageReply":   true,
-	"chaoslab.PodStatus":             true,
-	"chaoslab.PodList.statuses":      true,
-	"chaoslab.Target.ContainerUsage": true,
-	"chaoslab.Environment":           true,
-	"chaoslab.ProviderInfo":          true,
-	"chaoslab.ProvisionRequest":      true,
-	"chaoslab.AttachRequest":         true,
-	"chaoslab.TeardownRequest":       true,
-	"chaoslab.ProvisionEvent":        true,
-	"chaoslab.EnvironmentDescriptor": true,
-	"chaoslab.ComponentRef":          true,
+	"chaoslab.ChaosMeshReq.component":        true,
+	"chaoslab.ChaosMeshReq.target_component": true,
+	"chaoslab.FaultReq":                      true,
+	"chaoslab.FaultHandle":                   true,
+	"chaoslab.Target.InjectFault":            true,
+	"chaoslab.Target.RevertFault":            true,
+	"chaoslab.TargetInfo.unavailable":        true,
+	"chaoslab.TargetInfo.UnavailableEntry":   true,
+	"chaoslab.ContainerUsageReq":             true,
+	"chaoslab.ContainerUsage":                true,
+	"chaoslab.ContainerUsageReply":           true,
+	"chaoslab.PodStatus":                     true,
+	"chaoslab.PodList.statuses":              true,
+	"chaoslab.Target.ContainerUsage":         true,
+	"chaoslab.Environment":                   true,
+	"chaoslab.ProviderInfo":                  true,
+	"chaoslab.ProvisionRequest":              true,
+	"chaoslab.AttachRequest":                 true,
+	"chaoslab.TeardownRequest":               true,
+	"chaoslab.ProvisionEvent":                true,
+	"chaoslab.EnvironmentDescriptor":         true,
+	"chaoslab.ComponentRef":                  true,
 }
 
 // TestSharedWireOnlyGrows pins the shared wire: for every message, field,
