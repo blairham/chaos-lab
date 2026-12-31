@@ -40,7 +40,7 @@ func TestTargetSocketFallsBackWhenTheBaseIsTooLong(t *testing.T) {
 	}
 	t.Setenv("XDG_RUNTIME_DIR", long)
 
-	dir, err := newTargetSocketDir()
+	dir, err := newTargetSocketDir(DefaultName)
 	if err != nil {
 		t.Fatalf("newTargetSocketDir: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestTargetSocketFallsBackWhenTheBaseIsTooLong(t *testing.T) {
 func TestTargetSocketKeepsAShortBase(t *testing.T) {
 	base := shortRoot(t) // any short existing dir
 	t.Setenv("XDG_RUNTIME_DIR", base)
-	got, err := targetSocketBase()
+	got, err := targetSocketBase(DefaultName)
 	if err != nil || got != base {
 		t.Fatalf("targetSocketBase = %q, %v; want %q", got, err, base)
 	}

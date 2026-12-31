@@ -15,8 +15,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/pkg/host"
 )
 
 func main() {

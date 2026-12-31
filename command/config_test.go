@@ -12,9 +12,9 @@ import (
 
 	"github.com/blairham/stack-spec/backends"
 
-	"github.com/blairham/chaos-lab/internal/host"
-	"github.com/blairham/chaos-lab/internal/runstore"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/pkg/host"
+	"github.com/blairham/chaos-lab/pkg/runstore"
 )
 
 // touch makes an empty file at path, and its directory.

@@ -43,6 +43,7 @@ type Manager struct {
 	dir        string
 	log        *slog.Logger
 	stderr     io.Writer // where plugin subprocess stderr is streamed (nil = discard)
+	name       string    // the host's name in launch errors; empty is DefaultName
 	loaded     []*Loaded
 	extensions []*LoadedExtension
 
@@ -57,8 +58,22 @@ type Manager struct {
 // non-nil, receives the raw stderr of every plugin subprocess (including the bridge's
 // child — e.g. `dotnet` build/JIT output), so a caller can surface the otherwise-
 // invisible cold-start progress. Pass nil to discard it (go-plugin's default).
+// A nil log discards the manager's own messages.
 func NewManager(dir string, log *slog.Logger, stderr io.Writer) *Manager {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
 	return &Manager{dir: dir, log: log, stderr: stderr}
+}
+
+// SetName names the host in the errors a plugin launch reports ("<name>:
+// plugin ... failed to start"), for a tool that embeds this package. Call it
+// before the first Discover or Load; a launch already started keeps the name it
+// had. Empty is DefaultName.
+func (m *Manager) SetName(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.name = name
 }
 
 func hclogAdapter() hclog.Logger {

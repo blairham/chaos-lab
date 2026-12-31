@@ -14,8 +14,8 @@ import (
 
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/chaos-lab/internal/runstore"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/pkg/runstore"
 )
 
 // Every option a command parses must be in its help, or nobody can find it.

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/blairham/chaos-lab/internal/host"
+	"github.com/blairham/chaos-lab/pkg/host"
 )
 
 // stopPluginsOnSignal makes SIGINT and SIGTERM stop every plugin mgr started

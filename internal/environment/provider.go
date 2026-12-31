@@ -22,8 +22,8 @@ import (
 	"github.com/blairham/stack-spec/stack"
 
 	"github.com/blairham/chaos-lab/internal/dockertarget"
-	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/pkg/host"
 	"github.com/blairham/chaos-lab/sdk/go/stackrender"
 )
 

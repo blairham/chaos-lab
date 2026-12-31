@@ -14,7 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/blairham/chaos-lab/internal/runstore"
+	"github.com/blairham/chaos-lab/pkg/runstore"
 )
 
 // HistoryCommand prints recent runs.
