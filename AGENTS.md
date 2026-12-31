@@ -57,6 +57,10 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   help.
 - `pkg/chaos/` — **the contract**: `chaos.proto`, the generated stubs, and the go-plugin handshakes
   for the two plugin kinds (scenario, extension). Imports nothing else from this repo.
+- `pkg/exposition/` — the Prometheus text exposition parser behind PodMetric, public so a Target
+  outside this module answers PodMetric the same way: `Select` returns the matching series and
+  whether the metric is exposed at all; `Options.Lenient` skips malformed lines instead of failing
+  (#147). The kube Target reads strictly.
   `wire_test.go` pins the shared wire (`testdata/shared-wire.golden`; see *The domain-free host*).
 - `sdk/go/scenario/` — Go SDK for scenario authors.
 - `sdk/go/extension/` — `Serve` for an extension plugin.
