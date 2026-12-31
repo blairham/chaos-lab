@@ -337,6 +337,23 @@ func stressScript(pid int, cpu bool, workers, mb int, lifetime time.Duration) st
 
 // stress starts, per container, a helper that joins its cgroup and burns CPU
 // or holds memory there until it is removed.
+// stressSize checks a stress request: a cpu stress burns whole CPUs, so its
+// load is 100 or unset; a memory stress returns each worker's megabytes.
+func stressSize(req *chaos.FaultReq, cpu bool) (int, error) {
+	if cpu {
+		if l := req.GetLoad(); l != 0 && l != 100 {
+			return 0, status.Errorf(codes.InvalidArgument,
+				"cpu-stress: the docker Target burns whole CPUs, so load must be 100 (or unset), not %d", l)
+		}
+		return 0, nil
+	}
+	mb, err := megabytes(req.GetSize())
+	if err != nil {
+		return 0, status.Errorf(codes.InvalidArgument, "memory-stress: %v", err)
+	}
+	return mb, nil
+}
+
 func (t *Target) stress(
 	ctx context.Context,
 	req *chaos.FaultReq,
@@ -344,22 +361,16 @@ func (t *Target) stress(
 ) (func(context.Context) error, error) {
 	workers := max(int(req.GetWorkers()), 1)
 	cpu := req.GetKind() == chaos.CapCPUStress
-	var mb int
+	mb, serr := stressSize(req, cpu)
+	if serr != nil {
+		return nil, serr
+	}
 	var tmpfs map[string]string
-	if cpu {
-		if l := req.GetLoad(); l != 0 && l != 100 {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"cpu-stress: the docker Target burns whole CPUs, so load must be 100 (or unset), not %d", l)
-		}
-	} else {
-		var err error
-		if mb, err = megabytes(req.GetSize()); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "memory-stress: %v", err)
-		}
+	if !cpu {
 		tmpfs = map[string]string{"/stress": fmt.Sprintf("size=%dm", mb*workers+1)}
 	}
 	lifetime := maxStressLifetime
-	if d, err := time.ParseDuration(req.GetDuration()); err == nil && d > 0 {
+	if d, perr := time.ParseDuration(req.GetDuration()); perr == nil && d > 0 {
 		lifetime = d + time.Minute // the Target's own timer reverts it first
 	}
 	if err := t.ensureImage(ctx); err != nil {
