@@ -15,6 +15,7 @@ on:
       - pkg/chaos/chaos.proto
       - pkg/chaos/caps.go
       - cmd/chaos-lab-exec-scenario/**
+      - pkg/bridge/**
       - sdk/go/hostwatch/**
       - internal/hostdeath/**
       - .tool-versions

@@ -35,7 +35,10 @@ func (m *Manager) LoadSpecs(specs []Spec) error {
 	if len(specs) == 0 {
 		return nil
 	}
-	bridge, err := bridgePath()
+	m.mu.Lock()
+	configured := m.bridge
+	m.mu.Unlock()
+	bridge, err := bridgePath(configured)
 	if err != nil {
 		return err
 	}
@@ -90,11 +93,23 @@ func (m *Manager) loadSpec(bridge string, s Spec) (*Loaded, error) {
 	return &Loaded{BinName: s.Name, Path: bridge, Client: sc, client: client}, nil
 }
 
-// bridgePath locates the chaos-lab-exec-scenario bridge binary: $CHAOSLAB_BRIDGE, then next
-// to the chaos-lab binary, then $PATH.
-func bridgePath() (string, error) {
+// bridgePath locates the bridge: $CHAOSLAB_BRIDGE, then what SetBridge chose
+// (configured: a path, or BridgeSelf for the running executable), then a
+// chaos-lab-exec-scenario next to the running executable, then one on $PATH.
+func bridgePath(configured string) (string, error) {
 	if p := os.Getenv("CHAOSLAB_BRIDGE"); p != "" {
 		return p, nil
+	}
+	switch configured {
+	case "":
+	case BridgeSelf:
+		exe, err := os.Executable()
+		if err != nil {
+			return "", fmt.Errorf("locate this executable to use as the bridge: %w", err)
+		}
+		return exe, nil
+	default:
+		return configured, nil
 	}
 	if exe, err := os.Executable(); err == nil {
 		cand := filepath.Join(filepath.Dir(exe), "chaos-lab-exec-scenario")
