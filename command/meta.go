@@ -15,8 +15,8 @@ import (
 	"github.com/hashicorp/cli"
 	flags "github.com/jessevdk/go-flags"
 
-	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/internal/logging"
+	"github.com/blairham/chaos-lab/pkg/host"
 )
 
 // PluginDirEnv overrides where plugin binaries are found.

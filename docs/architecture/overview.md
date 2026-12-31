@@ -76,11 +76,11 @@ or a run that could not start, and 2 for SKIP with `-fail-on-skip`.
 | `sdk/go/hostwatch` | the parent watch every plugin runs |
 | `sdk/go/stackrender` | renders a declared environment (`Stack`) into a stack-spec stack; the only place knobs get their meaning |
 | `sdk/dotnet/ChaosLab.Sdk` | the .NET SDK for scenario authors |
-| `internal/host` | plugin discovery, the per-run Target socket, extension routing, and the runner |
+| `pkg/host` | plugin discovery, the per-run Target socket, extension routing, and the runner; public, so another tool can embed it |
 | `internal/environment` | backends from `backends.yaml`, brought up through the cluster-providers runtime, deployed with a stack engine, described, and torn down |
 | `internal/kubetarget` | the Target every run drives: Kubernetes primitives over client-go, built from a descriptor alone |
 | `internal/targettest` | the conformance suite every Target must pass |
-| `internal/runstore` | the run history |
+| `pkg/runstore` | the run history |
 | `internal/logging` | `--log-level` and `CHAOS_LAB_LOG_LEVEL`, inherited by every plugin |
 | `internal/hostdeath` | tests only: kill a host mid-run and check every plugin process is gone |
 

@@ -15,7 +15,7 @@ import (
 	"github.com/blairham/stack-spec/backends"
 	"github.com/hashicorp/cli"
 
-	"github.com/blairham/chaos-lab/internal/runstore"
+	"github.com/blairham/chaos-lab/pkg/runstore"
 )
 
 const parityFile = `modes: [container, local, remote]

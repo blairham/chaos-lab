@@ -49,7 +49,7 @@ func verdict(st chaos.Status, summary string) *chaos.RunEvent {
 // nothing. It must yield a FAIL result carrying the error, plus the error.
 func TestCollectCrashMidRunReturnsAFailResult(t *testing.T) {
 	boom := errors.New("transport is closing")
-	res, err := collect("S", &fakeStream{evs: []*chaos.RunEvent{step("killing api")}, end: boom}, nil)
+	res, err := collect("S", &fakeStream{evs: []*chaos.RunEvent{step("killing api")}, end: boom}, nil, DefaultName)
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want it to wrap %v", err, boom)
 	}
@@ -68,7 +68,7 @@ func TestCollectFirstVerdictIsFinal(t *testing.T) {
 		verdict(chaos.Status_STATUS_PASS, "recovered"),
 		step("after the verdict"),
 		verdict(chaos.Status_STATUS_PASS, "again"),
-	}}, sink)
+	}}, sink, DefaultName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestCollectContradictoryVerdictsFail(t *testing.T) {
 		"pass then fail": {verdict(chaos.Status_STATUS_PASS, "ok"), verdict(chaos.Status_STATUS_FAIL, "lost an order")},
 		"pass then skip": {verdict(chaos.Status_STATUS_PASS, "ok"), verdict(chaos.Status_STATUS_SKIP, "n/a")},
 	} {
-		res, err := collect("S", &fakeStream{evs: evs}, nil)
+		res, err := collect("S", &fakeStream{evs: evs}, nil, DefaultName)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +105,7 @@ func TestCollectContradictoryVerdictsFail(t *testing.T) {
 // recorded as PASS.
 func TestCollectUnsetVerdictFailsClosed(t *testing.T) {
 	zero := &chaos.RunEvent{Kind: &chaos.RunEvent_Verdict{Verdict: &chaos.Verdict{}}}
-	res, err := collect("S", &fakeStream{evs: []*chaos.RunEvent{zero}}, nil)
+	res, err := collect("S", &fakeStream{evs: []*chaos.RunEvent{zero}}, nil, DefaultName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,14 +113,14 @@ func TestCollectUnsetVerdictFailsClosed(t *testing.T) {
 		t.Errorf("res = %+v, want FAIL for a verdict with no status set", res)
 	}
 	legacy := &chaos.RunEvent{Kind: &chaos.RunEvent_Verdict{Verdict: &chaos.Verdict{Summary: "recovered"}}}
-	res, _ = collect("S", &fakeStream{evs: []*chaos.RunEvent{legacy}}, nil)
+	res, _ = collect("S", &fakeStream{evs: []*chaos.RunEvent{legacy}}, nil, DefaultName)
 	if res.Status != chaos.Status_STATUS_PASS {
 		t.Errorf("legacy PASS with a summary: res = %+v, want PASS", res)
 	}
 }
 
 func TestCollectNoVerdictFails(t *testing.T) {
-	res, err := collect("S", &fakeStream{evs: []*chaos.RunEvent{step("a")}}, nil)
+	res, err := collect("S", &fakeStream{evs: []*chaos.RunEvent{step("a")}}, nil, DefaultName)
 	if err != nil || res.Status != chaos.Status_STATUS_FAIL || res.Summary != "no verdict received" {
 		t.Errorf("res, err = %+v, %v; want FAIL no verdict received", res, err)
 	}
@@ -131,8 +131,9 @@ func TestCollectBreakAfterVerdictKeepsVerdict(t *testing.T) {
 	res, err := collect(
 		"S",
 		&fakeStream{evs: []*chaos.RunEvent{verdict(chaos.Status_STATUS_PASS, "ok")}, end: errors.New("eof-ish")},
-		nil,
+		nil, DefaultName,
 	)
+
 	if err != nil || res.Status != chaos.Status_STATUS_PASS {
 		t.Errorf("res, err = %+v, %v; want the PASS verdict and no error", res, err)
 	}

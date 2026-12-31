@@ -24,8 +24,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/pkg/host"
 	"github.com/blairham/chaos-lab/sdk/go/stackrender"
 )
 

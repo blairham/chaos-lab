@@ -48,19 +48,20 @@ func longestSocketPath(base string) int {
 }
 
 // shortSocketRoot is where the short fallback directory goes. A var only so a
-// test can keep its fixture out of the real /tmp/chaos-lab-<uid>.
+// test can keep its fixture out of the real /tmp/<name>-<uid>.
 var shortSocketRoot = "/tmp"
 
 // targetSocketBase picks the directory the per-run socket directory goes in:
 // $XDG_RUNTIME_DIR, else the temp dir, unless the socket path under it would
-// exceed sun_path. Then it falls back to a short /tmp/chaos-lab-<uid>, made 0700.
+// exceed sun_path. Then it falls back to a short /tmp/<name>-<uid>, made 0700,
+// where name is the host's name (RunOptions.HostName).
 //
 // ⚠ macOS's TMPDIR is already ~49 characters (/var/folders/xx/…/T/), and a tool
 // that nests its own temp dir under it (an agent harness, a CI runner) pushes
 // the socket past 104 bytes. bind then fails with "invalid argument", AFTER the
 // rig was provisioned, so the whole bring-up was paid for a run that never
 // started. The run resolves this before it provisions (newTargetSocketDir).
-func targetSocketBase() (string, error) {
+func targetSocketBase(name string) (string, error) {
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if base == "" {
 		base = os.TempDir()
@@ -68,7 +69,7 @@ func targetSocketBase() (string, error) {
 	if longestSocketPath(base) <= maxSocketPath() {
 		return base, nil
 	}
-	short := filepath.Join(shortSocketRoot, "chaos-lab-"+strconv.Itoa(os.Getuid()))
+	short := filepath.Join(shortSocketRoot, name+"-"+strconv.Itoa(os.Getuid()))
 	if err := ensurePrivateDir(short); err != nil {
 		return "", fmt.Errorf(
 			"target socket: %s is too long for a unix socket path, and the fallback: %w",
@@ -103,8 +104,8 @@ func ensurePrivateDir(dir string) error {
 
 // newTargetSocketDir creates the run's private socket directory. Called BEFORE
 // provisioning, so a socket path that cannot be bound fails the run up front.
-func newTargetSocketDir() (string, error) {
-	base, err := targetSocketBase()
+func newTargetSocketDir(name string) (string, error) {
+	base, err := targetSocketBase(name)
 	if err != nil {
 		return "", err
 	}

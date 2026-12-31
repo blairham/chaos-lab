@@ -9,8 +9,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/pkg/host"
 )
 
 // ListCommand lists every scenario the plugin dir serves.

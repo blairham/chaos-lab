@@ -18,10 +18,10 @@ import (
 
 	"github.com/blairham/chaos-lab/internal/dockertarget"
 	"github.com/blairham/chaos-lab/internal/environment"
-	"github.com/blairham/chaos-lab/internal/host"
 	"github.com/blairham/chaos-lab/internal/kubetarget"
-	"github.com/blairham/chaos-lab/internal/runstore"
 	"github.com/blairham/chaos-lab/pkg/chaos"
+	"github.com/blairham/chaos-lab/pkg/host"
+	"github.com/blairham/chaos-lab/pkg/runstore"
 )
 
 // RunCommand runs one scenario.

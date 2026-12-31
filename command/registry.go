@@ -19,7 +19,7 @@ import (
 	"github.com/hashicorp/cli"
 
 	"github.com/blairham/chaos-lab/internal/environment"
-	"github.com/blairham/chaos-lab/internal/runstore"
+	"github.com/blairham/chaos-lab/pkg/runstore"
 )
 
 // The plugins the cluster-providers runtime launches (cluster providers,

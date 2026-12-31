@@ -74,8 +74,14 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   runtime; `provider.go` is the host's environment (`Provision`, `Attach`, `Teardown`) on top of it;
   `describe.go` builds the `EnvironmentDescriptor` from the session and the engine's `Endpoints` and
   `Describe`; `plugins.go` is the runtime's plugin source, plugin-registry's host, opened lazily.
-- `internal/host/` — plugin discovery, the per-run Target socket, extension routing, and the runner.
-  `provider.go` is the environment interface the runner drives (`Info`, `Provision`, `Attach`,
+- `pkg/host/` — plugin discovery, the per-run Target socket, extension routing, and the runner.
+  **Public**, so another Go tool can embed the run engine instead of copying it (#91); `chaos-lab
+  run` is built on the same API, and `embed_test.go` drives a run from an external test package.
+  It reads no `chaos-lab.yaml` or lock: plugin directories, the provider, the Target factory and the
+  run-record directory are the caller's. What the run names on the machine or in its own log lines
+  (the `/tmp/<name>-<uid>` socket fallback, the component of the host's log lines, the host in
+  launch errors) comes from `RunOptions.HostName` and `Manager.SetName`, `chaos-lab` by default.
+  Its API follows semver: a breaking change takes the release-please major bump. `provider.go` is the environment interface the runner drives (`Info`, `Provision`, `Attach`,
   `Teardown`), with `StaticProvider` for `-attach` from flags. Every plugin is launched through
   plugin-registry's shared host (`github.com/blairham/plugin-registry/launch`, wired in `launch.go`)
   as one of the two protocol families `pkg/chaos` declares (`ScenarioFamily`, `ExtensionFamily`).
@@ -87,7 +93,8 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   from an `EnvironmentDescriptor` alone.
 - `internal/dockertarget/` — the Target for a docker environment, over `internal/dockerapi` (a small
   Engine API client: unix or tcp, TLS). `internal/httpsend` is the HTTP request both Targets send.
-- `internal/runstore/` — `~/.chaos-lab/history.jsonl`. Each record carries the backend (the
+- `pkg/runstore/` — `~/.chaos-lab/history.jsonl` (public with `pkg/host`; `New(dir)` takes the
+  caller's directory). Each record carries the backend (the
   environment's name and version, the Target's name and environment label, as far as the run got),
   for a SKIP the missing capabilities, `mode` (the backend's name), and `plugins`, the lock's pins.
   Older records have only `target`; new fields are `omitempty` and never renamed.
@@ -511,7 +518,7 @@ ported yet; they speak this same wire.
 
 - Deterministic or it is not a test: wait for a state, never an interval.
 - A test is evidence only if it fails when the behavior is wrong. Break the line, watch it go red.
-- Locally run only the package you changed (`go test ./internal/host/`); CI runs the rest.
+- Locally run only the package you changed (`go test ./pkg/host/`); CI runs the rest.
 - `internal/hostdeath` builds a host and its plugins and kills them; its .NET cases run with
   `CHAOSLAB_TEST_DOTNET=1` (`dotnet.yml` sets it), the Go ones everywhere.
 

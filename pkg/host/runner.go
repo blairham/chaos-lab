@@ -78,8 +78,23 @@ type RunOptions struct {
 	// the one the scenario declares: its stack files and its Stack are
 	// then not used.
 	StackFiles []string
-	Attach     bool
-	Keep       bool
+	// HostName names the tool hosting the run where the run puts a name on
+	// the machine or in its output: the short socket fallback directory
+	// (/tmp/<name>-<uid>) and the component of the host's own log lines.
+	// Empty is DefaultName.
+	HostName string
+	Attach   bool
+	Keep     bool
+}
+
+// DefaultName is the host name used when the caller sets none.
+const DefaultName = "chaos-lab"
+
+func (o RunOptions) hostName() string {
+	if o.HostName == "" {
+		return DefaultName
+	}
+	return o.HostName
 }
 
 // Catalog is a scenario together with the plugin binary that serves it.
@@ -155,7 +170,7 @@ func run(
 
 	// The Target socket directory is made BEFORE provisioning: a socket path the OS
 	// cannot bind (sun_path) must fail the run before an environment is stood up.
-	sockDir, err := newTargetSocketDir()
+	sockDir, err := newTargetSocketDir(opts.hostName())
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +221,7 @@ func run(
 	if err != nil {
 		return crashed(scenario, nil, fmt.Errorf("start run: %w", err))
 	}
-	return collect(scenario, stream, sink)
+	return collect(scenario, stream, sink, opts.hostName())
 }
 
 // whyMissing is the reasons the target gave for missing capabilities, as
@@ -331,8 +346,8 @@ type eventStream interface {
 //   - A stream that breaks before the verdict (the plugin crashed) returns a FAIL
 //     result carrying the error as its summary AND the error, so the caller both
 //     records the run and reports it as an error.
-func collect(scenario string, stream eventStream, sink Sink) (*RunResult, error) {
-	c := &collector{scenario: scenario, sink: sink}
+func collect(scenario string, stream eventStream, sink Sink, source string) (*RunResult, error) {
+	c := &collector{scenario: scenario, sink: sink, source: source}
 	for {
 		ev, recvErr := stream.Recv()
 		if errors.Is(recvErr, io.EOF) {
@@ -357,6 +372,7 @@ type collector struct {
 	scenario string
 	steps    []string
 	dropped  int
+	source   string // the component the collector's own log lines carry
 }
 
 func (c *collector) handle(ev *chaos.RunEvent) {
@@ -385,7 +401,7 @@ func (c *collector) handle(ev *chaos.RunEvent) {
 
 func (c *collector) result() *RunResult {
 	if c.dropped > 0 && c.sink != nil {
-		c.sink.Log("chaos-lab", fmt.Sprintf("ignored %d event(s) the scenario sent after its verdict", c.dropped))
+		c.sink.Log(c.source, fmt.Sprintf("ignored %d event(s) the scenario sent after its verdict", c.dropped))
 	}
 	if c.first == nil {
 		return &RunResult{

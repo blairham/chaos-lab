@@ -35,7 +35,11 @@ func (m *Manager) launcher() *launch.Manager {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.plugins == nil {
-		opts := launch.Options{Host: "chaos-lab", Stderr: m.stderr, Logger: hclogAdapter()}
+		name := m.name
+		if name == "" {
+			name = DefaultName
+		}
+		opts := launch.Options{Host: name, Stderr: m.stderr, Logger: hclogAdapter()}
 		if opts.Stderr == nil {
 			opts.Stderr = discard{}
 		}

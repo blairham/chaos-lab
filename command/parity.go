@@ -13,7 +13,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/blairham/chaos-lab/internal/runstore"
+	"github.com/blairham/chaos-lab/pkg/runstore"
 )
 
 const (
