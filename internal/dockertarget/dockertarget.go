@@ -788,7 +788,7 @@ func (t *Target) killInPlace(ctx context.Context, comp string, cs []container) e
 	if len(pids) == 0 {
 		return nil
 	}
-	if _, err := t.helper(ctx, "kill", append([]string{"kill", "-KILL"}, pids...)); err != nil {
+	if _, err := t.helper(ctx, "kill", append([]string{"kill", "-0"}, pids...)); err != nil {
 		return err
 	}
 	before := map[string]int{}
