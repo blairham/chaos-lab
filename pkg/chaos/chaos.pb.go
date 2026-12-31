@@ -61,8 +61,8 @@ const (
 	Capability_CAP_CHAOS_MESH     Capability = 8
 	// Pod-scoped addressing of replicated components (ListPods / LogReq.pod /
 	// HttpReq.pod / DeletePod against a component at replicas > 1). Advertised by
-	// targets whose rigs can actually replicate a component (kube); compose maps
-	// instances to its single container, so it does not advertise this.
+	// targets whose rigs can actually replicate a component: kube, and docker, where
+	// each of a service's containers is an instance.
 	Capability_CAP_POD_SCOPED Capability = 9
 )
 

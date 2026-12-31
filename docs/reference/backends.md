@@ -51,7 +51,7 @@ The keys are stack-spec's ([its reference](https://github.com/blairham/stack-spe
 | --- | --- | --- |
 | cluster provider | `kind`, `existing`, `docker` | `k3s`, `eks`, `vcluster` (the layer under `vcluster: true`) |
 | add-on | | `chaosmesh` (offers `chaos-mesh`, `kill-in-place`, `network-partition`, `network-delay`, `cpu-stress`, `memory-stress`), `prometheus` (offers `container-usage`) |
-| stack engine | | `k8s-rigging`, the default when a backend names none |
+| stack engine | | `k8s-rigging`, the default when a backend names none; `docker-compose` for a `docker` backend |
 
 Plugins come from `ghcr.io/blairham`, signed keyless and pinned in `chaos-lab.lock` (see
 [Configuration](config.md#plugins-and-the-lock)). A backend may also list more plugins under the
@@ -69,8 +69,56 @@ Two backends need an add-on option to give chaos-lab what it can use:
   behind a relay in the vcluster, which is the endpoint chaos-lab reads. A run that finds an add-on
   already on the host leaves it there.
 
-A `docker` backend is refused for now: its sessions are docker sessions, and chaos-lab has no docker
-Target yet ([#112](https://github.com/blairham/chaos-lab/issues/112)).
+### Docker backends
+
+A `docker` backend runs the stack as containers on a Docker daemon, with no cluster:
+
+```yaml
+backends:
+  compose:
+    cluster: {provider: docker}
+    engine: docker-compose
+```
+
+The `docker` provider attaches to a daemon and owns nothing: the endpoint comes from its options,
+`DOCKER_HOST`, a docker context, or the default socket. The `docker-compose` engine
+([compose-rigging](https://github.com/blairham/compose-rigging)) deploys the stack as a compose
+project named after the run, and chaos-lab drives it with the **docker Target** through the Engine
+API. A component is its service's containers, by the engine's labels; it is ready when its containers
+run and, with a healthcheck, are healthy. The engine scales and restarts services.
+
+What each capability is on docker:
+
+| Capability | On docker |
+| --- | --- |
+| `kill-in-place` (HardKill) | the container's process is SIGKILLed from the host, so the daemon sees a crash and its restart policy (the engine's `unless-stopped`) brings the same container back; a container with no restart policy is refused |
+| `network-partition`, `network-delay` | `tc` in the container's network namespace: loss to the other component's addresses (`to`, `from`, `both`), or latency on every interface |
+| `cpu-stress`, `memory-stress` | workers placed in the container's cgroup, so `container-usage` sees them. CPU load is whole CPUs: `load` must be 100 |
+| `pause` | the Engine API's pause and unpause, which Kubernetes cannot do |
+| `container-usage` | the daemon's stats: CPU seconds and working-set memory |
+| `chaos-mesh`, `metrics-scrape`, `kafka-admin`, `redis` | not offered, with the reason in `TargetInfo.unavailable` |
+
+Without `kill-in-place`, HardKill removes the containers and the engine replaces them.
+
+**The privileged helpers.** Everything in the first three rows above is done by short-lived helper
+containers the docker Target starts: `--privileged`, in the host's pid and cgroup namespaces, from a
+pinned `alpine` image, labeled `io.github.blairham.chaos-lab.helper`. Such a container can see and
+signal every process on the daemon's host and is root-equivalent there. On a local daemon that you
+already control, that is your own machine's root by another name. On a **remote** daemon it is root
+on that host, whatever else runs there. Turn them off with:
+
+```yaml
+blocks:
+  chaos-lab:
+    docker:
+      privilegedHelpers: false
+```
+
+Then no helper ever runs. HardKill replaces containers, and `kill-in-place`, `network-partition`,
+`network-delay`, `cpu-stress` and `memory-stress` are reported unavailable with the reason
+"privileged helpers disabled", so a scenario that needs them is skipped. `pause` and everything else
+still work. A stressor stops by itself when its container dies, and after its fault's duration (or an
+hour when it names none), so a run that dies before reverting does not leave one running.
 
 ### The chaos-lab block
 
@@ -80,6 +128,7 @@ Target yet ([#112](https://github.com/blairham/chaos-lab/issues/112)).
 | --- | --- |
 | `cluster` | the name of the cluster the run makes or finds (the vcluster, under `vcluster: true`); default `chaos-lab` |
 | `host` | the host cluster's name under `vcluster: true`; for `existing`, its kubeconfig context |
+| `docker.privilegedHelpers` | `false` turns off the docker Target's privileged helpers (see [Docker backends](#docker-backends)); default `true` |
 | `prometheus` | a Prometheus the cluster's owner runs, as `<namespace>/<service>:<port>` in the cluster the run uses (the vcluster, under `vcluster: true`) or a URL this machine reaches, used in place of the `prometheus` add-on's; it counts as offering `container-usage` |
 
 ## Choosing and overriding

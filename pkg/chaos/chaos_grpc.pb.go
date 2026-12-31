@@ -291,10 +291,10 @@ type TargetClient interface {
 	// it (took the instance out of the Service / rotation). The two diverge when the
 	// readiness PROBE is misconfigured (e.g. a TCP probe that never reads /ready), so a
 	// scenario asserting a fail-closed instance actually leaves rotation needs this, not
-	// just the app's 503. Implemented by the kubernetes-backed targets (kube, chaosmesh);
-	// the compose ones REFUSE it with a reason rather than answering, because there is no
-	// orchestrator to ask and docker's healthcheck is the app's own probe — returning that
-	// would duplicate HttpReady in exactly the case these two exist to tell apart.
+	// just the app's 503. The kube Target answers with the pod's Ready condition; the
+	// docker Target with the container running and, when its image or the engine gives it
+	// a healthcheck, healthy: the probe the engine's readiness waits on, which, like a
+	// readiness probe, can disagree with the app's own endpoint.
 	// Domain-free: readiness is an infra noun.
 	PodReady(ctx context.Context, in *PodRef, opts ...grpc.CallOption) (*BoolReply, error)
 	// ListPods names a component's live instances (pods / scaled containers), so a
@@ -360,8 +360,8 @@ type TargetClient interface {
 	RedisSAdd(ctx context.Context, in *RedisKV, opts ...grpc.CallOption) (*Empty, error)
 	RedisScan(ctx context.Context, in *RedisPattern, opts ...grpc.CallOption) (*RedisKeys, error)
 	// Exec runs a command inside a rig component and returns its exit code +
-	// captured output. Generic and domain-free: the compose target maps it to
-	// `docker compose exec -T <component> <argv...>` (feeding `stdin`), so a
+	// captured output. Generic and domain-free: the docker Target maps it to an
+	// Engine API exec in one of the component's containers (feeding `stdin`), so a
 	// scenario can drive a component's own CLI / pipe a payload into a client
 	// (e.g. psql) to seed state a primitive doesn't cover. Any domain meaning
 	// (the SQL, the CLI args) lives in the scenario, never here.
@@ -700,10 +700,10 @@ type TargetServer interface {
 	// it (took the instance out of the Service / rotation). The two diverge when the
 	// readiness PROBE is misconfigured (e.g. a TCP probe that never reads /ready), so a
 	// scenario asserting a fail-closed instance actually leaves rotation needs this, not
-	// just the app's 503. Implemented by the kubernetes-backed targets (kube, chaosmesh);
-	// the compose ones REFUSE it with a reason rather than answering, because there is no
-	// orchestrator to ask and docker's healthcheck is the app's own probe — returning that
-	// would duplicate HttpReady in exactly the case these two exist to tell apart.
+	// just the app's 503. The kube Target answers with the pod's Ready condition; the
+	// docker Target with the container running and, when its image or the engine gives it
+	// a healthcheck, healthy: the probe the engine's readiness waits on, which, like a
+	// readiness probe, can disagree with the app's own endpoint.
 	// Domain-free: readiness is an infra noun.
 	PodReady(context.Context, *PodRef) (*BoolReply, error)
 	// ListPods names a component's live instances (pods / scaled containers), so a
@@ -769,8 +769,8 @@ type TargetServer interface {
 	RedisSAdd(context.Context, *RedisKV) (*Empty, error)
 	RedisScan(context.Context, *RedisPattern) (*RedisKeys, error)
 	// Exec runs a command inside a rig component and returns its exit code +
-	// captured output. Generic and domain-free: the compose target maps it to
-	// `docker compose exec -T <component> <argv...>` (feeding `stdin`), so a
+	// captured output. Generic and domain-free: the docker Target maps it to an
+	// Engine API exec in one of the component's containers (feeding `stdin`), so a
 	// scenario can drive a component's own CLI / pipe a payload into a client
 	// (e.g. psql) to seed state a primitive doesn't cover. Any domain meaning
 	// (the SQL, the CLI args) lives in the scenario, never here.

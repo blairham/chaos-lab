@@ -59,10 +59,10 @@ service Target {
   // it (took the instance out of the Service / rotation). The two diverge when the
   // readiness PROBE is misconfigured (e.g. a TCP probe that never reads /ready), so a
   // scenario asserting a fail-closed instance actually leaves rotation needs this, not
-  // just the app's 503. Implemented by the kubernetes-backed targets (kube, chaosmesh);
-  // the compose ones REFUSE it with a reason rather than answering, because there is no
-  // orchestrator to ask and docker's healthcheck is the app's own probe — returning that
-  // would duplicate HttpReady in exactly the case these two exist to tell apart.
+  // just the app's 503. The kube Target answers with the pod's Ready condition; the
+  // docker Target with the container running and, when its image or the engine gives it
+  // a healthcheck, healthy: the probe the engine's readiness waits on, which, like a
+  // readiness probe, can disagree with the app's own endpoint.
   // Domain-free: readiness is an infra noun.
   rpc PodReady(PodRef) returns (BoolReply);
   // ListPods names a component's live instances (pods / scaled containers), so a
@@ -134,8 +134,8 @@ service Target {
   rpc RedisScan(RedisPattern) returns (RedisKeys);
 
   // Exec runs a command inside a rig component and returns its exit code +
-  // captured output. Generic and domain-free: the compose target maps it to
-  // `docker compose exec -T <component> <argv...>` (feeding `stdin`), so a
+  // captured output. Generic and domain-free: the docker Target maps it to an
+  // Engine API exec in one of the component's containers (feeding `stdin`), so a
   // scenario can drive a component's own CLI / pipe a payload into a client
   // (e.g. psql) to seed state a primitive doesn't cover. Any domain meaning
   // (the SQL, the CLI args) lives in the scenario, never here.
@@ -214,8 +214,8 @@ enum Capability {
   CAP_CHAOS_MESH = 8;
   // Pod-scoped addressing of replicated components (ListPods / LogReq.pod /
   // HttpReq.pod / DeletePod against a component at replicas > 1). Advertised by
-  // targets whose rigs can actually replicate a component (kube); compose maps
-  // instances to its single container, so it does not advertise this.
+  // targets whose rigs can actually replicate a component: kube, and docker, where
+  // each of a service's containers is an instance.
   CAP_POD_SCOPED = 9;
 }
 

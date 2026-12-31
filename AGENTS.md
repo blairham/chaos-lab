@@ -5,13 +5,13 @@ Guidance for AI coding agents (Claude Code, Cursor, Copilot, Codex, OpenCode) wo
 
 ## Project Overview
 
-chaos-lab runs chaos and integration scenarios against Kubernetes environments. Scenarios are
+chaos-lab runs chaos and integration scenarios against Kubernetes and Docker environments. Scenarios are
 plugins in any language. Environments are **backends** in `backends.yaml`, resolved by
 [stack-spec](https://github.com/blairham/stack-spec)'s `backends` package and brought up by the
 [cluster-providers](https://github.com/blairham/cluster-providers) runtime (a cluster from a
 provider, a vcluster layer, add-ons), with the scenario's stack deployed by a stack-spec engine.
 chaos-lab contains no cluster code of its own. It builds a descriptor of the environment from what
-the engine reports, implements every fault and observation primitive against plain Kubernetes, runs
+the engine reports, implements every fault and observation primitive against plain Kubernetes or a Docker daemon, runs
 the scenario, and removes only what the run created.
 
 Module `github.com/blairham/chaos-lab`, Go 1.27.
@@ -85,6 +85,8 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   gets a fixture and a CI job before it is used.
 - `internal/kubetarget/` — the Target every run drives: Kubernetes primitives over client-go, built
   from an `EnvironmentDescriptor` alone.
+- `internal/dockertarget/` — the Target for a docker environment, over `internal/dockerapi` (a small
+  Engine API client: unix or tcp, TLS). `internal/httpsend` is the HTTP request both Targets send.
 - `internal/runstore/` — `~/.chaos-lab/history.jsonl`. Each record carries the backend (the
   environment's name and version, the Target's name and environment label, as far as the run got),
   for a SKIP the missing capabilities, `mode` (the backend's name), and `plugins`, the lock's pins.
@@ -118,7 +120,9 @@ chaos-lab history -coverage -by-mode   # the same, per backend name: the parity 
   Fuzz); its checks report as `CI / <job>`. `dotnet.yml` builds and tests the .NET SDK and examples,
   and runs `internal/hostdeath` with its .NET plugins, when they, the bridge, `sdk/go/hostwatch`,
   `chaos.proto` or `caps.go` change; it is not a required check. `integration.yml` runs `make integration` on every pull
-  request, push to `main` and weekly; it is not a required check. **`e2e.yml` is a required check**
+  request, push to `main` and weekly, with a `Target conformance (docker)` job that runs the docker
+  Target's conformance suite on the runner's daemon and checks no container or helper is left; it is
+  not a required check. **`e2e.yml` is a required check**
   (`E2E (kubernetes)`): with the published plugins pinned by `init`, it provisions a kind cluster and
   runs HardKillRecovery and NetworkPartitionRecovery with the chaosmesh and prometheus add-ons, then
   checks the cluster is gone; on a cluster made outside chaos-lab it checks the cluster is kept, an
@@ -158,7 +162,8 @@ A run:
    the block's `prometheus` also offers `container-usage`) can offer is a SKIP, and nothing is stood up.
 3. Gets an `EnvironmentDescriptor`: `Provision` (Teardown armed first, so a failed or interrupted
    provision is still torn down, on a context detached from the run's), or `Attach`.
-4. Builds the kube Target from the descriptor, wraps it with extension routing.
+4. Builds the Target the descriptor calls for (the docker Target when it names `docker_host`, else
+   the kube Target), wraps it with extension routing.
 5. **Gates again** on what the environment actually advertised. An attached run has no promise to check
    in step 2, so what the Target detects (`kubetarget.DetectedCaps`) is decided here.
 6. Serves Target on a socket in a `0700` dir, runs the scenario, collects the verdict.
@@ -177,7 +182,7 @@ cluster-providers and stack-spec. **The host never sees a backend**: it gets a `
   `missingPlugins`: a default plugin the lock lacks, said as such.
 - **Plugins.** Compiled in: the `kind`, `existing` and `docker` providers. From the registry, at the
   ranges in `DefaultPlugins`: `cluster/provider/{k3s,eks,vcluster}`, `cluster/addon/{chaosmesh,prometheus}`
-  and `stack/engine/k8s-rigging`, plus whatever `backends.yaml` lists under `plugins:`.
+  and `stack/engine/{k8s-rigging,docker-compose}`, plus whatever `backends.yaml` lists under `plugins:`.
 - **The chaos-lab block.** `blocks.chaos-lab` (`Block`): `cluster` (the cluster's name, default
   `chaos-lab`; the vcluster's under `vcluster: true`), `host` (the host cluster's name; for `existing`,
   its context), `prometheus` (an owner's Prometheus, in place of the add-on's endpoint, reached in the
@@ -187,8 +192,12 @@ cluster-providers and stack-spec. **The host never sees a backend**: it gets a `
   backend sets `chaosmesh`'s `placement: cluster` and `prometheus`'s `relay: true` (a relay Service in
   the vcluster forwarding to the host's server), as `test/parity/backends.yaml` does. On k3s,
   `chaosmesh` needs `socketPath: /run/k3s/containerd/containerd.sock`.
-- **Docker sessions are refused** at `NewProvider` (`ErrDockerSession`, naming #112) until a docker
-  Target exists.
+- **Docker sessions** (the `docker` provider, deployed by the `docker-compose` engine) are described by
+  `describedocker.go`: `docker_host` and, for TLS, `docker_cert_dir` (the session's material written
+  0600 to the run's dir); each service's selector is the engine's labels (environment, owner, service).
+  `blocks.chaos-lab.docker.privilegedHelpers: false` sets `docker_no_privileged_helpers`. The host
+  builds the docker Target for a descriptor with `docker_host`, handing it the engine's Scale and
+  Restart through `Provider.DockerServices`.
 - **Provision** renders the stack (`-stack` files, loaded and validated against the work dir, with
   the scenario's env overrides laid over; else the declared `Stack` through `stackrender`), opens the
   engine, runs `runtime.Up` (ensure the cluster, layer the vcluster, install the add-ons), `Check`s
@@ -313,6 +322,27 @@ RevertFault returns once it is gone. The `chaosmesh` add-on promises the four an
 provisioning (`AddonCapabilities`). `targettest` keys HardKill's in-place versus replacement
 expectation on `kill-in-place`, never on `chaos-mesh` or the Target's type, and checks each fault
 kind: observed when advertised, explained and refused (FailedPrecondition) when not.
+
+**The docker Target** (`internal/dockertarget`, #112) drives a docker environment through the
+Engine API, never the docker CLI or the active docker context. A component is the containers carrying
+its selector's labels with role `main` (compose-rigging's init steps and sidecars have other roles);
+ListPods' UID is the container ID, ready is running and, with a healthcheck, healthy. Scale, DeletePod's
+replacement and GracefulStop go through the engine (`Services`); a hand-written descriptor has none,
+and those are refused. HttpRequest reaches the port the daemon publishes. What the API cannot do runs in
+**privileged helpers** (`--privileged`, host pid and cgroup namespaces, a pinned alpine): HardKill is a
+SIGKILL of the container's process from the host, because `docker kill` with any signal counts as a
+manual stop and no restart policy fires (measured); partition and delay are `tc` (prio, netem, u32) in
+the container's network namespace through `nsenter`; cpu and memory stress are workers moved into the
+container's cgroup. **The stress helper's own shell never joins the target's cgroup**: only its
+workers do, a CPU worker spins only while that shell and the target live, and the shell exits with the
+target or after the fault's duration (an hour without one). A shell that moved itself left its
+container's cgroup empty, so removing the helper could not stop it and an interrupted run left a
+stressor burning for hours. `New` probes the host with a helper (tc and ip, cgroup v2) and offers only
+what works; `privilegedHelpers: false` runs none, and the five helper capabilities are unavailable as
+"privileged helpers disabled". `pause` is the API's pause. `container-usage` is the daemon's stats,
+offered once a read succeeds. `chaos-mesh`, `metrics-scrape`, `kafka-admin` and `redis` are not offered
+on docker, with the reason. `TestIntegrationConformance` (integration tag) runs `targettest` on a
+compose-rigging stack with helpers on and off.
 
 **Chaos Mesh experiments** (`InjectChaosMesh`, `WaitChaosInjected`, `RevertChaosMesh`): PodChaos,
 NetworkChaos, StressChaos, IOChaos, DNSChaos, HTTPChaos and TimeChaos. With `component` (and
