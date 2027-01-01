@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.16.0](https://github.com/blairham/chaos-lab/compare/v0.15.0...v0.16.0) (2026-12-31)
+
+
+### Added
+
+* **bridge:** an embeddable bridge, so an embedding binary is its own ([#149](https://github.com/blairham/chaos-lab/issues/149)) ([d3edfb5](https://github.com/blairham/chaos-lab/commit/d3edfb57ef654f4c12cdbe0af4b1c43d86ad4744)), closes [#97](https://github.com/blairham/chaos-lab/issues/97)
+* **exposition:** a public Prometheus text parser with a lenient mode ([#148](https://github.com/blairham/chaos-lab/issues/148)) ([d4cbad4](https://github.com/blairham/chaos-lab/commit/d4cbad410d8ae93efce3ba221c6be5861bc464bf)), closes [#147](https://github.com/blairham/chaos-lab/issues/147)
+* **host:** export the run engine as pkg/host and pkg/runstore ([#144](https://github.com/blairham/chaos-lab/issues/144)) ([4f8c4b7](https://github.com/blairham/chaos-lab/commit/4f8c4b7ebd014e542da552a719903d8198c068c4)), closes [#91](https://github.com/blairham/chaos-lab/issues/91)
+* **host:** provider SKIPs, required capabilities, caller-owned wording ([#146](https://github.com/blairham/chaos-lab/issues/146)) ([ec2f7eb](https://github.com/blairham/chaos-lab/commit/ec2f7eb1b7c3457d868746d780583bf7cd073eb6)), closes [#145](https://github.com/blairham/chaos-lab/issues/145)
+
+
+### Fixed
+
+* **kubetarget:** pin a raw chaos-mesh selector to its component's namespace ([#143](https://github.com/blairham/chaos-lab/issues/143)) ([7290e26](https://github.com/blairham/chaos-lab/commit/7290e267e47393c696a63055fa0689cbee3a33f3)), closes [#142](https://github.com/blairham/chaos-lab/issues/142)
+* **release:** let a failed release job be re-run ([#138](https://github.com/blairham/chaos-lab/issues/138)) ([c36f1e0](https://github.com/blairham/chaos-lab/commit/c36f1e0769066d3a087e2b785b66692198c8d0e8)), closes [#137](https://github.com/blairham/chaos-lab/issues/137)
+
 ## [0.15.0](https://github.com/blairham/chaos-lab/compare/v0.14.0...v0.15.0) (2026-12-31)
 
 
