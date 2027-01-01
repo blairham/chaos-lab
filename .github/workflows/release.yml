@@ -69,7 +69,7 @@ jobs:
       packages: write # the homebrew bottles on ghcr.io
       id-token: write # keyless cosign and provenance signing
       attestations: write # store the provenance in the repository's attestations
-    uses: blairham/.github/.github/workflows/go-release.yml@10eff65943f5075034d18027d0ee45f82596aa44 # v0.0.10
+    uses: blairham/.github/.github/workflows/go-release.yml@5fc3beb38c4f5f30199f922741414a215a27fe8f # v0.0.12
     with:
       tag: ${{ inputs.tag }}
       snapshot: ${{ inputs.dry-run == true }}
